@@ -1,0 +1,253 @@
+import { Worker, type Job } from "bullmq";
+import { Readable, Transform } from "node:stream";
+import driveServices from "@/services/driveServices";
+import userServices from "@/services/userServices";
+import { getRedisConnectionOptions } from "@/lib/queue/redis";
+import {
+  URL_UPLOAD_QUEUE_NAME,
+  type UrlUploadJobData,
+  type UrlUploadProgress,
+} from "@/lib/queue/url-upload";
+
+const PROGRESS_UPDATE_INTERVAL_MS = 1000;
+
+const parseContentLength = (value: string | null) => {
+  if (!value) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+};
+
+const getFilenameFromContentDisposition = (
+  contentDisposition: string | null,
+) => {
+  if (!contentDisposition) return "";
+
+  const filenameStarMatch = /filename\*=UTF-8''([^;]+)/i.exec(
+    contentDisposition,
+  );
+  if (filenameStarMatch?.[1]) {
+    try {
+      return decodeURIComponent(filenameStarMatch[1]);
+    } catch {
+      return filenameStarMatch[1];
+    }
+  }
+
+  const filenameMatch = /filename=\"?([^\";]+)\"?/i.exec(contentDisposition);
+  return filenameMatch?.[1] ?? "";
+};
+
+const getFilenameFromUrl = (url: string) => {
+  try {
+    const urlObj = new URL(url);
+    const name = urlObj.pathname.split("/").pop();
+    return name ? decodeURIComponent(name) : "";
+  } catch {
+    return "";
+  }
+};
+
+const updateJobProgress = async (
+  job: Job,
+  progress: UrlUploadProgress,
+) => {
+  try {
+    await job.updateProgress(progress);
+  } catch (error) {
+    console.warn("Failed to update URL upload progress", error);
+  }
+};
+
+const createProgressStream = (
+  onProgress: (uploadedBytes: number) => void,
+) => {
+  let uploaded = 0;
+  let lastUpdateAt = 0;
+
+  const progress = new Transform({
+    transform(chunk, _encoding, callback) {
+      uploaded += chunk.length;
+      const now = Date.now();
+      if (now - lastUpdateAt >= PROGRESS_UPDATE_INTERVAL_MS) {
+        lastUpdateAt = now;
+        onProgress(uploaded);
+      }
+      callback(null, chunk);
+    },
+  });
+
+  return {
+    progress,
+    getBytes: () => uploaded,
+    flush: () => onProgress(uploaded),
+  };
+};
+
+const getStorageStatus = async (username: string) => {
+  const billing = await userServices.resolveBillingStatus(username);
+  const profile = billing.profile;
+  return {
+    usedBytes: profile.storage_used_bytes ?? 0,
+    limitBytes: profile.storage_limit_bytes ?? 0,
+    blocked: billing.blocked,
+  };
+};
+
+const uploadFromUrl = async (
+  job: Job<UrlUploadJobData, UrlUploadProgress, string>,
+) => {
+  const { url, fileName, targetFolderId, storageOwnerUsername } = job.data;
+
+  await updateJobProgress(job, {
+    state: "uploading",
+    uploadedBytes: 0,
+    totalBytes: null,
+    fileName: fileName ?? "",
+  });
+
+  try {
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      throw new Error(
+        response.statusText || "Failed to download file from URL.",
+      );
+    }
+
+    if (!response.body) {
+      throw new Error("Failed to read file body");
+    }
+
+    const contentType =
+      response.headers.get("content-type") || "application/octet-stream";
+    const headerName = getFilenameFromContentDisposition(
+      response.headers.get("content-disposition"),
+    );
+    const urlName = getFilenameFromUrl(url);
+    const resolvedName = fileName?.trim() || headerName || urlName || "download";
+    const totalBytes = parseContentLength(
+      response.headers.get("content-length"),
+    );
+
+    await updateJobProgress(job, {
+      state: "uploading",
+      uploadedBytes: 0,
+      totalBytes,
+      fileName: resolvedName,
+    });
+
+    const storage = await getStorageStatus(storageOwnerUsername);
+    if (storage.blocked) {
+      throw new Error("Plan expired. Storage exceeds free limit.");
+    }
+
+    if (
+      storage.limitBytes > 0 &&
+      totalBytes !== null &&
+      storage.usedBytes + totalBytes > storage.limitBytes
+    ) {
+      throw new Error("Storage limit exceeded");
+    }
+
+    const bodyStream = Readable.fromWeb(response.body as any);
+    const { progress, getBytes, flush } = createProgressStream(
+      (uploadedBytes) => {
+        void updateJobProgress(job, {
+          state: "uploading",
+          uploadedBytes,
+          totalBytes,
+          fileName: resolvedName,
+        });
+      },
+    );
+    const uploadStream = bodyStream.pipe(progress);
+
+    const uploaded = await driveServices.addFile(
+      {
+        name: resolvedName,
+        mimeType: contentType,
+        content: uploadStream,
+      },
+      targetFolderId,
+    );
+
+    flush();
+
+    const sizeFromDrive = uploaded?.size ? Number(uploaded.size) : NaN;
+    const uploadedSize = Number.isFinite(sizeFromDrive)
+      ? sizeFromDrive
+      : totalBytes ?? getBytes();
+
+    const finalStorage = await getStorageStatus(storageOwnerUsername);
+    if (finalStorage.blocked) {
+      if (uploaded?.id) {
+        await driveServices.deleteFile(uploaded.id);
+      }
+      throw new Error("Plan expired. Storage exceeds free limit.");
+    }
+
+    if (
+      finalStorage.limitBytes > 0 &&
+      uploadedSize > 0 &&
+      finalStorage.usedBytes + uploadedSize > finalStorage.limitBytes
+    ) {
+      if (uploaded?.id) {
+        await driveServices.deleteFile(uploaded.id);
+      }
+      throw new Error("Storage limit exceeded");
+    }
+
+    if (uploadedSize > 0) {
+      await userServices.incrementStorageUsage(
+        storageOwnerUsername,
+        uploadedSize,
+      );
+    }
+
+    const total = totalBytes ?? uploadedSize;
+    await updateJobProgress(job, {
+      state: "completed",
+      uploadedBytes: uploadedSize,
+      totalBytes: total,
+      fileName: resolvedName,
+      fileId: uploaded?.id,
+    });
+
+    return {
+      fileId: uploaded?.id,
+      uploadedBytes: uploadedSize,
+      totalBytes: total,
+      fileName: resolvedName,
+    };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to upload file from URL.";
+    await updateJobProgress(job, { state: "error", error: message });
+    throw error;
+  }
+};
+
+const worker = new Worker<UrlUploadJobData, UrlUploadProgress, string>(
+  URL_UPLOAD_QUEUE_NAME,
+  uploadFromUrl,
+  {
+    connection: getRedisConnectionOptions(),
+    concurrency: 1,
+  },
+);
+
+worker.on("completed", (job) => {
+  console.log(`URL upload completed: ${job.id}`);
+});
+
+worker.on("failed", (job, error) => {
+  console.error(`URL upload failed: ${job?.id}`, error);
+});
+
+const shutdown = async () => {
+  await worker.close();
+  process.exit(0);
+};
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

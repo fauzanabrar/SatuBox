@@ -1,0 +1,14 @@
+[Unit]
+Description=SatuBox URL Upload Worker
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/satubox
+EnvironmentFile=/etc/satubox-worker.env
+ExecStart=/usr/bin/env pnpm run worker:url-uploads
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
