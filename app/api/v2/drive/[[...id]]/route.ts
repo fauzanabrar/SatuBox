@@ -542,22 +542,15 @@ export async function GET(
   const { id: idParam } = await params;
   const id = idParam?.[idParam.length - 1];
 
-  const limit = request.nextUrl.searchParams.get("limit") as string;
-  const page = request.nextUrl.searchParams.get("page") as string;
-
-  const parents = request.nextUrl.searchParams.get("parents") as string;
-
-  const clear = request.nextUrl.searchParams.get("clear") as boolean | null;
-
-  const context = await getUserAccessContext();
-  if (!context) {
-    return NextResponse.json({
-      status: 401,
-      message: "Unauthorized",
-    });
-  }
-
   if (idParam?.[0] === "url" && idParam?.[1] === "status") {
+    const userSession = await getUserSession();
+    if (!userSession?.username) {
+      return NextResponse.json({
+        status: 401,
+        message: "Unauthorized",
+      });
+    }
+
     const uploadId = idParam?.[2]?.trim();
     if (!uploadId) {
       return NextResponse.json(
@@ -582,8 +575,8 @@ export async function GET(
     }
 
     if (
-      session.uploaderUsername !== context.userSession.username &&
-      context.userSession.role !== "admin"
+      session.uploaderUsername !== userSession.username &&
+      userSession.role !== "admin"
     ) {
       return NextResponse.json(
         {
@@ -604,6 +597,21 @@ export async function GET(
       fileName: session.fileName,
       fileId: session.fileId,
       error: session.error,
+    });
+  }
+
+  const limit = request.nextUrl.searchParams.get("limit") as string;
+  const page = request.nextUrl.searchParams.get("page") as string;
+
+  const parents = request.nextUrl.searchParams.get("parents") as string;
+
+  const clear = request.nextUrl.searchParams.get("clear") as boolean | null;
+
+  const context = await getUserAccessContext();
+  if (!context) {
+    return NextResponse.json({
+      status: 401,
+      message: "Unauthorized",
     });
   }
 
