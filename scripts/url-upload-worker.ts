@@ -8,8 +8,13 @@ import {
   type UrlUploadJobData,
   type UrlUploadProgress,
 } from "@/lib/queue/url-upload";
+import {
+  createUploadProgress,
+  updateUploadProgress,
+  type UploadProgressUpdate,
+} from "@/lib/supabase/db/upload-progress";
 
-const PROGRESS_UPDATE_INTERVAL_MS = 1000;
+const PROGRESS_UPDATE_INTERVAL_MS = 10000;
 
 const parseContentLength = (value: string | null) => {
   if (!value) return null;
@@ -51,8 +56,18 @@ const updateJobProgress = async (
   job: Job,
   progress: UrlUploadProgress,
 ) => {
+  // Update Supabase instead of Redis for progress tracking
+  const update: UploadProgressUpdate = {
+    state: progress.state,
+    uploaded_bytes: progress.uploadedBytes,
+    total_bytes: progress.totalBytes,
+    file_name: progress.fileName,
+    file_id: progress.fileId,
+    error: progress.error,
+  };
+  
   try {
-    await job.updateProgress(progress);
+    await updateUploadProgress(job.id!, update);
   } catch (error) {
     console.warn("Failed to update URL upload progress", error);
   }
@@ -98,6 +113,9 @@ const uploadFromUrl = async (
 ) => {
   const { url, fileName, targetFolderId, storageOwnerUsername } = job.data;
 
+  // Create initial progress in Supabase
+  await createUploadProgress(job.id!, "uploading");
+  
   await updateJobProgress(job, {
     state: "uploading",
     uploadedBytes: 0,

@@ -14,6 +14,10 @@ import {
   type UrlUploadJobData,
   type UrlUploadProgress,
 } from "@/lib/queue/url-upload";
+import { 
+  getUploadProgress,
+  createUploadProgress,
+} from "@/lib/supabase/db/upload-progress";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -414,31 +418,20 @@ export async function GET(
         );
       }
 
-      const progress =
-        job.progress && typeof job.progress === "object"
-          ? (job.progress as UrlUploadProgress)
-          : {};
-      const result =
-        job.returnvalue && typeof job.returnvalue === "object"
-          ? (job.returnvalue as UrlUploadProgress)
-          : {};
+      // Get progress from Supabase instead of Redis
+      const progressData = await getUploadProgress(uploadId);
       const state = mapUrlUploadState(await job.getState());
-
-      const error =
-        state === "error"
-          ? progress.error || job.failedReason || result.error
-          : progress.error || result.error;
 
       return NextResponse.json({
         status: 200,
         message: "success",
         uploadId,
-        state,
-        uploadedBytes: progress.uploadedBytes ?? result.uploadedBytes ?? 0,
-        totalBytes: progress.totalBytes ?? result.totalBytes ?? null,
-        fileName: progress.fileName ?? result.fileName ?? "",
-        fileId: progress.fileId ?? result.fileId,
-        error,
+        state: progressData?.state || state,
+        uploadedBytes: progressData?.uploaded_bytes ?? 0,
+        totalBytes: progressData?.total_bytes ?? null,
+        fileName: progressData?.file_name ?? "",
+        fileId: progressData?.file_id,
+        error: progressData?.error,
       });
     } catch (error: any) {
       return NextResponse.json(
@@ -1010,12 +1003,9 @@ export async function POST(
         const job = await queue.add("url-upload", jobData, {
           jobId: uploadId,
         });
-        await job.updateProgress({
-          state: "queued",
-          uploadedBytes: 0,
-          totalBytes: null,
-          fileName: trimmedName ?? "",
-        });
+        
+        // Create initial progress record in Supabase
+        await createUploadProgress(uploadId, "queued");
 
         return NextResponse.json({
           status: 200,

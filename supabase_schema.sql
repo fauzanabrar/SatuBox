@@ -139,3 +139,19 @@ CREATE INDEX idx_withdraw_requests_username ON withdraw_requests(username);
 CREATE INDEX idx_download_orders_file_id ON download_orders(file_id);
 CREATE INDEX idx_download_orders_order_id ON download_orders(order_id);
 CREATE INDEX idx_download_tokens_token ON download_tokens(token);
+
+-- Upload progress tracking (reduces Redis usage)
+CREATE TABLE IF NOT EXISTS upload_progress (
+  upload_id TEXT PRIMARY KEY,
+  state TEXT NOT NULL DEFAULT 'queued',
+  uploaded_bytes BIGINT DEFAULT 0,
+  total_bytes BIGINT,
+  file_name TEXT,
+  file_id TEXT,
+  error TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_upload_progress_updated ON upload_progress(updated_at);
+CREATE INDEX idx_upload_progress_state ON upload_progress(state);
