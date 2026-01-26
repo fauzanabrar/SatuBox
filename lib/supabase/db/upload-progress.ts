@@ -43,13 +43,17 @@ export const createUploadProgress = async (
   
   console.log(`Creating upload progress for ${uploadId} with state ${state}`);
   
+  // Use upsert to avoid conflicts if record already exists
   const { error } = await supabase
     .from("upload_progress")
-    .insert({
+    .upsert({
       upload_id: uploadId,
       state,
       uploaded_bytes: 0,
       total_bytes: null,
+      updated_at: new Date().toISOString(),
+    }, {
+      onConflict: 'upload_id'
     });
 
   if (error) {
@@ -92,7 +96,7 @@ export const getUploadProgress = async (
     .from("upload_progress")
     .select("*")
     .eq("upload_id", uploadId)
-    .single();
+    .maybeSingle(); // Use maybeSingle() instead of single() to avoid error when 0 rows
 
   if (error) {
     console.error("Failed to get upload progress:", error);
