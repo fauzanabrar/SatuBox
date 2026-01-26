@@ -5,6 +5,13 @@ type SystemSettingKey =
   | 'google_oauth_client_id'
   | 'google_oauth_client_secret';
 
+export type SystemSettingData = {
+  key: string;
+  value: string;
+  description?: string;
+  updated_at?: string;
+};
+
 // Create a server-side Supabase client
 const getSupabaseClient = () => {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -81,21 +88,26 @@ export const updateSystemSetting = async (
   settingsCache.delete(key);
 };
 
-export const getAllSystemSettings = async (): Promise<Record<string, string>> => {
+export const getAllSystemSettings = async (): Promise<Record<string, SystemSettingData>> => {
   const supabase = getSupabaseClient();
 
   const { data, error } = await supabase
     .from("system_settings")
-    .select("key, value");
+    .select("key, value, description, updated_at");
 
   if (error) {
     console.error("Failed to get all system settings:", error);
     throw error;
   }
 
-  const settings: Record<string, string> = {};
+  const settings: Record<string, SystemSettingData> = {};
   data?.forEach((row) => {
-    settings[row.key] = row.value || "";
+    settings[row.key] = {
+      key: row.key,
+      value: row.value || "",
+      description: row.description,
+      updated_at: row.updated_at,
+    };
   });
 
   return settings;

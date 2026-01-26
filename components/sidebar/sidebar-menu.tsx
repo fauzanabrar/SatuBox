@@ -6,6 +6,7 @@ import {
   LucideSettings,
   LucideUsers2,
   LucideWallet,
+  LucideCog,
 } from "lucide-react";
 import useSWR from "swr";
 import LogoutButton from "@/components/logout-button";
@@ -43,6 +44,11 @@ const sidebarMenu = {
     },
   ],
   admin: [
+    {
+      name: "Config",
+      href: "/config",
+      icon: LucideCog,
+    },
     {
       name: "Users",
       href: "/users",
