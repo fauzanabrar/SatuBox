@@ -13,6 +13,7 @@ import {
   updateUploadProgress,
   type UploadProgressUpdate,
 } from "@/lib/supabase/db/upload-progress";
+import { deleteCache } from "@/lib/node-cache";
 
 const PROGRESS_UPDATE_INTERVAL_MS = 10000;
 
@@ -52,10 +53,7 @@ const getFilenameFromUrl = (url: string) => {
   }
 };
 
-const updateJobProgress = async (
-  job: Job,
-  progress: UrlUploadProgress,
-) => {
+const updateJobProgress = async (job: Job, progress: UrlUploadProgress) => {
   // Update Supabase instead of Redis for progress tracking
   const update: UploadProgressUpdate = {
     state: progress.state,
@@ -65,7 +63,7 @@ const updateJobProgress = async (
     file_id: progress.fileId,
     error: progress.error,
   };
-  
+
   try {
     await updateUploadProgress(job.id!, update);
   } catch (error) {
@@ -73,9 +71,7 @@ const updateJobProgress = async (
   }
 };
 
-const createProgressStream = (
-  onProgress: (uploadedBytes: number) => void,
-) => {
+const createProgressStream = (onProgress: (uploadedBytes: number) => void) => {
   let uploaded = 0;
   let lastUpdateAt = 0;
 
@@ -123,7 +119,7 @@ const uploadFromUrl = async (
     console.error(`[${job.id}] Failed to create progress in Supabase:`, error);
     // Continue anyway, progress tracking is not critical
   }
-  
+
   await updateJobProgress(job, {
     state: "uploading",
     uploadedBytes: 0,
@@ -150,7 +146,8 @@ const uploadFromUrl = async (
       response.headers.get("content-disposition"),
     );
     const urlName = getFilenameFromUrl(url);
-    const resolvedName = fileName?.trim() || headerName || urlName || "download";
+    const resolvedName =
+      fileName?.trim() || headerName || urlName || "download";
     const totalBytes = parseContentLength(
       response.headers.get("content-length"),
     );
@@ -202,7 +199,7 @@ const uploadFromUrl = async (
     const sizeFromDrive = uploaded?.size ? Number(uploaded.size) : NaN;
     const uploadedSize = Number.isFinite(sizeFromDrive)
       ? sizeFromDrive
-      : totalBytes ?? getBytes();
+      : (totalBytes ?? getBytes());
 
     const finalStorage = await getStorageStatus(storageOwnerUsername);
     if (finalStorage.blocked) {
@@ -239,6 +236,19 @@ const uploadFromUrl = async (
       fileId: uploaded?.id,
     });
 
+    // Invalidate folder cache so UI reflects the new file immediately
+    if (targetFolderId) {
+      try {
+        deleteCache(targetFolderId);
+      } catch (e) {
+        console.warn(
+          `[${job.id}] Failed to invalidate cache for folder`,
+          targetFolderId,
+          e,
+        );
+      }
+    }
+
     return {
       fileId: uploaded?.id,
       uploadedBytes: uploadedSize,
@@ -247,7 +257,9 @@ const uploadFromUrl = async (
     };
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : "Failed to upload file from URL.";
+      error instanceof Error
+        ? error.message
+        : "Failed to upload file from URL.";
     await updateJobProgress(job, { state: "error", error: message });
     throw error;
   }
