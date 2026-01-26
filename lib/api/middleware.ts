@@ -4,27 +4,38 @@ import { unauthorizedResponse, errorResponse } from "./response-helpers";
 import type { UserSession } from "@/types/api/auth";
 
 /**
- * Middleware handler type
+ * Middleware context with user session and params
+ * Note: Named differently from Next.js's internal RouteContext to avoid conflicts
  */
-export type RouteHandler<T = any> = (
-  request: NextRequest,
-  context: RouteContext,
-) => Promise<NextResponse<T>>;
+export type MiddlewareContext = {
+  params?: any;
+  session?: UserSession;
+};
 
 /**
- * Route context with user session and params
+ * Internal middleware handler type
  */
-export interface RouteContext {
-  session?: UserSession;
-  params?: any;
-}
+type InternalHandler<T = any> = (
+  request: NextRequest,
+  context: MiddlewareContext,
+) => Promise<NextResponse<any>>;
+
+/**
+ * Next.js route handler type (matches framework expectations)
+ */
+type NextRouteHandler<T = any> = (
+  request: NextRequest,
+  context: { params: Promise<any> },
+) => Promise<NextResponse<any>>;
 
 /**
  * Require authentication middleware
  * Checks if user is authenticated before allowing access to route
  */
-export function withAuth<T = any>(handler: RouteHandler<T>): RouteHandler<T> {
-  return async (request: NextRequest, context: RouteContext = {}) => {
+export function withAuth<T = any>(
+  handler: InternalHandler<T>,
+): InternalHandler<T> {
+  return async (request: NextRequest, context: MiddlewareContext = {}) => {
     const session = await getUserSession();
 
     if (!session) {
@@ -41,9 +52,9 @@ export function withAuth<T = any>(handler: RouteHandler<T>): RouteHandler<T> {
  * Checks if user has admin role before allowing access
  */
 export function withAdminRole<T = any>(
-  handler: RouteHandler<T>,
-): RouteHandler<T> {
-  return withAuth(async (request: NextRequest, context: RouteContext) => {
+  handler: InternalHandler<T>,
+): InternalHandler<T> {
+  return withAuth(async (request: NextRequest, context: MiddlewareContext) => {
     if (context.session?.role !== "admin") {
       return NextResponse.json(
         {
@@ -64,9 +75,9 @@ export function withAdminRole<T = any>(
  * Wraps handler in try-catch and returns standardized error response
  */
 export function withErrorHandler<T = any>(
-  handler: RouteHandler<T>,
-): RouteHandler<T> {
-  return async (request: NextRequest, context: RouteContext = {}) => {
+  handler: InternalHandler<T>,
+): InternalHandler<T> {
+  return async (request: NextRequest, context: MiddlewareContext = {}) => {
     try {
       return await handler(request, context);
     } catch (error) {
@@ -80,9 +91,9 @@ export function withErrorHandler<T = any>(
  * Compose multiple middleware functions
  */
 export function composeMiddleware<T = any>(
-  ...middlewares: ((handler: RouteHandler<T>) => RouteHandler<T>)[]
-): (handler: RouteHandler<T>) => RouteHandler<T> {
-  return (handler: RouteHandler<T>) => {
+  ...middlewares: ((handler: InternalHandler<T>) => InternalHandler<T>)[]
+): (handler: InternalHandler<T>) => InternalHandler<T> {
+  return (handler: InternalHandler<T>) => {
     return middlewares.reduceRight(
       (acc, middleware) => middleware(acc),
       handler,
@@ -94,15 +105,18 @@ export function composeMiddleware<T = any>(
  * Create a protected route with authentication and error handling
  */
 export function protectedRoute<T = any>(
-  handler: RouteHandler<T>,
-): (
-  request: NextRequest,
-  context?: { params?: any },
-) => Promise<NextResponse<T>> {
+  handler: InternalHandler<T>,
+): NextRouteHandler<T> {
   const wrappedHandler = composeMiddleware(withErrorHandler, withAuth)(handler);
 
-  return async (request: NextRequest, context?: { params?: any }) => {
-    return wrappedHandler(request, context || {});
+  return async (
+    request: NextRequest,
+    context: { params: Promise<any> },
+  ): Promise<NextResponse<T>> => {
+    const middlewareContext: MiddlewareContext = {
+      params: await context.params,
+    };
+    return wrappedHandler(request, middlewareContext);
   };
 }
 
@@ -110,17 +124,20 @@ export function protectedRoute<T = any>(
  * Create an admin-only route
  */
 export function adminRoute<T = any>(
-  handler: RouteHandler<T>,
-): (
-  request: NextRequest,
-  context?: { params?: any },
-) => Promise<NextResponse<T>> {
+  handler: InternalHandler<T>,
+): NextRouteHandler<T> {
   const wrappedHandler = composeMiddleware(
     withErrorHandler,
     withAdminRole,
   )(handler);
 
-  return async (request: NextRequest, context?: { params?: any }) => {
-    return wrappedHandler(request, context || {});
+  return async (
+    request: NextRequest,
+    context: { params: Promise<any> },
+  ): Promise<NextResponse<T>> => {
+    const middlewareContext: MiddlewareContext = {
+      params: await context.params,
+    };
+    return wrappedHandler(request, middlewareContext);
   };
 }

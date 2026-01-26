@@ -1,12 +1,20 @@
-import { UseToastType } from "@/components/ui/use-toast";
+import type React from "react";
 
 export type ToastVariant = "success" | "destructive" | "warning" | "default";
+
+// Minimal toast function type compatible with components/ui/use-toast
+export type ToastFn = (args: {
+  title?: React.ReactNode;
+  description?: React.ReactNode;
+  variant?: ToastVariant;
+  duration?: number;
+}) => void;
 
 /**
  * Show a success toast with standard duration
  */
 export function showSuccessToast(
-  toast: UseToastType["toast"],
+  toast: ToastFn,
   title: string,
   description?: string,
   duration: number = 3000,
@@ -23,7 +31,7 @@ export function showSuccessToast(
  * Show an error toast with standard duration
  */
 export function showErrorToast(
-  toast: UseToastType["toast"],
+  toast: ToastFn,
   title: string,
   description?: string,
   duration: number = 5000,
@@ -40,7 +48,7 @@ export function showErrorToast(
  * Show a warning toast
  */
 export function showWarningToast(
-  toast: UseToastType["toast"],
+  toast: ToastFn,
   title: string,
   description?: string,
   duration: number = 4000,
@@ -58,7 +66,7 @@ export function showWarningToast(
  */
 export async function operationWithToast<T>(
   operation: () => Promise<T>,
-  toastFn: UseToastType["toast"],
+  toastFn: ToastFn,
   options: {
     successTitle: string;
     successDescription?: string;
