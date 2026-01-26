@@ -15,6 +15,10 @@ const RefreshButtonSWR = dynamic(() => import("./refresh-button"), {
 
 const ListData = dynamic(() => import("./list-data"), { ssr: false });
 
+const UploadProgressDialog = dynamic(() => import("../upload-progress-dialog"), {
+  ssr: false,
+});
+
 type ListSWRProps = {
   userSession: UserSession;
   canScroll?: boolean;
@@ -65,11 +69,12 @@ export default function ListSWR({
 
   return (
     <div className="relative">
-      <div className="flex w-full items-center">
+      <div className="flex w-full items-center gap-2">
         <div className="w-[90%] grow">
           <BreadcumbsSWR items={data.parents} />
         </div>
-        <div className="shrink">
+        <div className="shrink flex gap-2">
+          <UploadProgressDialog />
           <RefreshButtonSWR handleClick={handleRefresh} />
         </div>
       </div>

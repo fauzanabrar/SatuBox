@@ -429,6 +429,11 @@ export async function deleteUser(username: string) {
   const userSnapshot = await getUserByUsernameWithId(username);
   if (!userSnapshot) throw new Error("User not found");
 
+  // Clean up dependent rows that reference username to satisfy FK constraints
+  await supabase.from('download_earnings').delete().eq('username', username);
+  await supabase.from('withdraw_requests').delete().eq('username', username);
+  await supabase.from('download_orders').delete().eq('owner_username', username);
+
   const { error } = await supabase
     .from('users')
     .delete()

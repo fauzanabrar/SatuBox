@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import Loading from "../loading";
 import { mutateList } from "@/hooks/useSWRList";
 import { Progress } from "../ui/progress";
+import { useToast } from "@/components/ui/use-toast";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,6 +31,7 @@ export default function InputFile({}: InputFileProps) {
   const [urlProgress, setUrlProgress] = useState(0);
   const [urlProgressLabel, setUrlProgressLabel] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const { toast } = useToast();
 
   const inputFileRef = useRef<HTMLInputElement>(null);
   const urlPollTimeoutRef = useRef<number | null>(null);
@@ -110,6 +112,12 @@ export default function InputFile({}: InputFileProps) {
         setUrlLoading(false);
         setFileUrl("");
         stopUrlPolling();
+        toast({
+          variant: "success",
+          title: "Success",
+          description: "File uploaded successfully!",
+          duration: 3000,
+        });
         mutateList(folderId);
         return;
       }
@@ -248,6 +256,12 @@ export default function InputFile({}: InputFileProps) {
       if (inputFileRef.current) {
         inputFileRef.current.value = "";
       }
+      toast({
+        variant: "success",
+        title: "Success",
+        description: "File(s) uploaded successfully!",
+        duration: 3000,
+      });
     } catch (error) {
       console.error("Failed to upload file", error);
       setErrorMessage(
@@ -308,6 +322,12 @@ export default function InputFile({}: InputFileProps) {
       } else if (response.ok && data?.status === 200) {
         setFileUrl("");
         setUrlLoading(false);
+        toast({
+          variant: "success",
+          title: "Success",
+          description: "File uploaded successfully!",
+          duration: 3000,
+        });
         mutateList(folderId);
       } else {
         const message =

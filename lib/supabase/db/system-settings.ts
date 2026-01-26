@@ -84,7 +84,7 @@ export const updateSystemSetting = async (
     throw error;
   }
 
-  // Clear cache for this key
+  // Clear cache for this key - the next request will fetch fresh settings
   settingsCache.delete(key);
 };
 

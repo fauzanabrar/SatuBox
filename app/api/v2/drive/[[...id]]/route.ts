@@ -56,7 +56,6 @@ const createByteCounter = () => {
       callback(null, chunk);
     },
   });
-
   return { counter, getBytes: () => bytes };
 };
 
@@ -547,11 +546,20 @@ export async function GET(
       targetFolderId,
     );
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       status: 200,
       message: "success",
       files,
     });
+
+    // Add no-cache headers when clear parameter is used
+    if (clear) {
+      response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+      response.headers.set("Pragma", "no-cache");
+      response.headers.set("Expires", "0");
+    }
+
+    return response;
   } catch (error: any) {
     return NextResponse.json({
       status: 500,
@@ -895,6 +903,11 @@ export async function POST(
 
       resumableUploads.delete(uploadId);
 
+      // Clear folder cache so new file shows immediately
+      if (session.targetFolderId) {
+        deleteCache(session.targetFolderId);
+      }
+
       return NextResponse.json({
         status: 200,
         message: "success upload file",
@@ -925,17 +938,25 @@ export async function POST(
     try {
       const folder = await driveServices.addFolder(folderName, targetFolderId);
 
+      // Clear folder cache
+      if (targetFolderId) {
+        deleteCache(targetFolderId);
+      }
+
       return NextResponse.json({
         status: 201,
         message: "Success Create New Folder!",
         id: folder.id,
       });
     } catch (error: any) {
-      return NextResponse.json({
-        status: 500,
-        message: "error",
-        error: error.message,
-      }, { status: 500 });
+      return NextResponse.json(
+        {
+          status: 500,
+          message: "error",
+          error: error.message,
+        },
+        { status: 500 },
+      );
     }
   }
 
@@ -1129,6 +1150,11 @@ export async function POST(
         );
       }
 
+      // Clear folder cache so uploaded file appears immediately
+      if (targetFolderId) {
+        deleteCache(targetFolderId);
+      }
+
       return NextResponse.json({
         status: 200,
         message: "success upload file from url",
@@ -1211,6 +1237,11 @@ export async function POST(
           storage.ownerUsername,
           totalBytes,
         );
+      }
+
+      // Clear folder cache so uploaded files appear immediately
+      if (targetFolderId) {
+        deleteCache(targetFolderId);
       }
 
       return NextResponse.json({

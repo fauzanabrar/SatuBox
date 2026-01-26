@@ -11,6 +11,12 @@ let parsedCredentials: JWTInput | undefined;
 let authClient: OAuth2Client | undefined;
 let authMode: "oauth" | "service" | undefined;
 
+export const resetDriveClient = () => {
+  dClient = undefined;
+  authClient = undefined;
+  authMode = undefined;
+};
+
 const getCredentials = (): JWTInput => {
   if (parsedCredentials) return parsedCredentials;
 
@@ -42,13 +48,21 @@ const getOAuthConfig = async (): Promise<OAuthEnvConfig | null> => {
   const clientSecret = await getSystemSetting("google_oauth_client_secret", "GOOGLE_OAUTH_CLIENT_SECRET");
   const refreshToken = await getSystemSetting("google_oauth_refresh_token", "GOOGLE_OAUTH_REFRESH_TOKEN");
 
-  const hasAny = clientId || clientSecret || refreshToken;
-  if (!hasAny) return null;
+  // If none are set, OAuth is not configured
+  if (!clientId && !clientSecret && !refreshToken) {
+    return null;
+  }
 
+  // If any are set, all must be set
   if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error(
-      "GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, and GOOGLE_OAUTH_REFRESH_TOKEN must be set together",
+    console.warn(
+      "Incomplete OAuth configuration: " +
+      (clientId ? "" : "missing client_id ") +
+      (clientSecret ? "" : "missing client_secret ") +
+      (refreshToken ? "" : "missing refresh_token") +
+      ". Falling back to service account authentication."
     );
+    return null;
   }
 
   return { clientId, clientSecret, refreshToken };

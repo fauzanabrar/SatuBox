@@ -5,10 +5,14 @@ const fetcher = async (
   url: string[],
   setLoading?: (loading: boolean) => void,
 ) => {
-  const f = (u: string) =>
-    fetch(u)
+  const f = (u: string) => {
+    // Add cache-busting timestamp
+    const separator = u.includes("?") ? "&" : "?";
+    const bustUrl = `${u}${separator}_t=${Date.now()}`;
+    return fetch(bustUrl, { cache: "no-store" })
       .then((r) => r.json())
       .catch((e) => e);
+  };
 
   // if (setLoading) setLoading(true);
 
@@ -43,6 +47,8 @@ export default function useSWRList({
       revalidateOnFocus: true,
       errorRetryCount: 2,
       refreshInterval: 0,
+      dedupingInterval: 0,
+      focusThrottleInterval: 0,
     },
   );
 

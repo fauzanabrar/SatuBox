@@ -7,6 +7,8 @@ import {
   LucideUsers2,
   LucideWallet,
   LucideCog,
+  LucideDatabase,
+  LucideHardDrive,
 } from "lucide-react";
 import useSWR from "swr";
 import LogoutButton from "@/components/logout-button";
@@ -53,6 +55,16 @@ const sidebarMenu = {
       name: "Users",
       href: "/users",
       icon: LucideUsers2,
+    },
+    {
+      name: "Cache",
+      href: "/cache",
+      icon: LucideDatabase,
+    },
+    {
+      name: "Hidden Files",
+      href: "/hidden-files",
+      icon: LucideHardDrive,
     },
   ],
 };
