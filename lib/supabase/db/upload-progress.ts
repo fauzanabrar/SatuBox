@@ -41,6 +41,8 @@ export const createUploadProgress = async (
 ) => {
   const supabase = getSupabaseClient();
   
+  console.log(`Creating upload progress for ${uploadId} with state ${state}`);
+  
   const { error } = await supabase
     .from("upload_progress")
     .insert({
@@ -54,6 +56,8 @@ export const createUploadProgress = async (
     console.error("Failed to create upload progress:", error);
     throw error;
   }
+  
+  console.log(`Successfully created upload progress for ${uploadId}`);
 };
 
 export const updateUploadProgress = async (
@@ -61,6 +65,8 @@ export const updateUploadProgress = async (
   update: UploadProgressUpdate,
 ) => {
   const supabase = getSupabaseClient();
+
+  console.log(`Updating progress for ${uploadId}:`, update);
 
   const { error } = await supabase
     .from("upload_progress")
@@ -72,6 +78,8 @@ export const updateUploadProgress = async (
 
   if (error) {
     console.warn("Failed to update upload progress:", error);
+  } else {
+    console.log(`Successfully updated progress for ${uploadId}`);
   }
 };
 

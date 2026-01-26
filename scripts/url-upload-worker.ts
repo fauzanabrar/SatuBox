@@ -113,8 +113,16 @@ const uploadFromUrl = async (
 ) => {
   const { url, fileName, targetFolderId, storageOwnerUsername } = job.data;
 
+  console.log(`[${job.id}] Starting upload from URL: ${url}`);
+
   // Create initial progress in Supabase
-  await createUploadProgress(job.id!, "uploading");
+  try {
+    await createUploadProgress(job.id!, "uploading");
+    console.log(`[${job.id}] Created initial progress record in Supabase`);
+  } catch (error) {
+    console.error(`[${job.id}] Failed to create progress in Supabase:`, error);
+    // Continue anyway, progress tracking is not critical
+  }
   
   await updateJobProgress(job, {
     state: "uploading",
