@@ -61,5 +61,5 @@ export default function useSWRList({
 }
 
 export const mutateList = (folderId?: string) => {
-  return mutate(getListUrls(folderId));
+  return mutate(getListUrls(folderId), undefined, { revalidate: true });
 };

@@ -170,3 +170,14 @@ INSERT INTO system_settings (key, value, description) VALUES
   ('google_oauth_client_id', '', 'Google OAuth Client ID'),
   ('google_oauth_client_secret', '', 'Google OAuth Client Secret')
 ON CONFLICT (key) DO NOTHING;
+-- Hidden files table (soft-delete for files that can't be deleted from Google Drive)
+CREATE TABLE IF NOT EXISTS hidden_files (
+  file_id VARCHAR(255) NOT NULL,
+  username VARCHAR(255) NOT NULL,
+  hidden_at TIMESTAMPTZ DEFAULT NOW(),
+  reason TEXT,
+  PRIMARY KEY (file_id, username)
+);
+
+CREATE INDEX idx_hidden_files_username ON hidden_files(username);
+CREATE INDEX idx_hidden_files_file_id ON hidden_files(file_id);

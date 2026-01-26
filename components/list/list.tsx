@@ -44,12 +44,19 @@ export default function ListSWR({
   });
 
   const handleRefresh = async () => {
-    const url = folderId
-      ? `/api/v2/drive/${folderId}?clear=true`
-      : "/api/v2/drive?clear=true";
-    await fetch(url);
-    setRefreshClicked(true);
-    mutate();
+    try {
+      // Clear cache on server
+      const url = folderId
+        ? `/api/v2/drive/${folderId}?clear=true`
+        : "/api/v2/drive?clear=true";
+      await fetch(url);
+      
+      // Force revalidation with fresh data
+      setRefreshClicked(true);
+      await mutate(undefined, { revalidate: true });
+    } catch (error) {
+      console.error("Refresh error:", error);
+    }
   };
 
   const loading = refreshClicked || isLoading;

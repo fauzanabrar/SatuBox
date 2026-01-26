@@ -154,10 +154,14 @@ export default function GridItemSWR({
         body: JSON.stringify(body),
       });
 
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.message || `HTTP Error: ${response.status}`);
+      }
+
       const data = await response.json();
 
-      if (data.status === 200) {
-
+      if (data.status === 200 || data.status === undefined) {
         toast({
           variant: "success",
           title: "Rename Success",
@@ -167,6 +171,8 @@ export default function GridItemSWR({
         mutateList(folderId);
         handleDialogItemOpenChange(false);
         setDropdownOpen(false);
+      } else {
+        throw new Error(data.message || "Failed to rename file");
       }
     } catch (error: any) {
       toast({
@@ -188,27 +194,71 @@ export default function GridItemSWR({
         method: "DELETE",
       });
 
+      if (!response.ok) {
+        const data = await response.json();
+        console.error("Delete API error response:", data);
+        
+        // Provide specific error messages based on the error type
+        let errorMessage = data.message || `HTTP Error: ${response.status}`;
+        let errorTitle = "Delete Failed";
+        
+        if (errorMessage.includes("not found")) {
+          errorTitle = "File Not Found";
+          errorMessage = "This file no longer exists in storage. Refresh the page to update the list.";
+        } else if (errorMessage.includes("permission") || errorMessage.includes("Forbidden")) {
+          errorTitle = "Permission Denied";
+          errorMessage = "You don't have permission to delete this file.";
+        }
+        
+        throw new Error(errorMessage);
+      }
+
       const data = await response.json();
 
-      if (data.status === 200) {
-
+      if (data.status === 200 || data.status === undefined) {
         toast({
           variant: "success",
           title: "Delete Success",
           duration: 3000,
         });
 
-        mutateList(folderId);
+        // Close dialog first
+        setIsDelete(false);
         handleDialogItemOpenChange(false);
         setDropdownOpen(false);
+
+        // Then refresh the list with cache clear
+        await mutateList(folderId);
+      } else {
+        // Handle non-200 status responses
+        console.error("Delete status error:", data);
+        throw new Error(data.message || "Failed to delete file");
       }
     } catch (error: any) {
+      console.error("Delete error:", error);
+      
+      // Extract error title from error message if it contains specific keywords
+      let errorTitle = "Delete Failed";
+      if (error.message?.includes("not found") || error.message?.includes("Not Found")) {
+        errorTitle = "File Not Found";
+      } else if (error.message?.includes("permission") || error.message?.includes("Permission")) {
+        errorTitle = "Permission Denied";
+      }
+      
       toast({
         variant: "destructive",
-        title: "Delete Failed",
-        description: error.message,
+        title: errorTitle,
+        description: error.message || "An error occurred while deleting the file",
         duration: 5000,
       });
+      
+      // Close dialog even on error
+      setIsDelete(false);
+      handleDialogItemOpenChange(false);
+      setDropdownOpen(false);
+      
+      // Still refresh the list to show current state
+      await mutateList(folderId);
     } finally {
       setDeleteLoading(false);
     }

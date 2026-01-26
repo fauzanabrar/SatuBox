@@ -323,13 +323,50 @@ async function uploadFile(
 async function deleteFileOrFolder(id: string, parents: string[]) {
   const driveClient = await getDriveClient();
 
-  const file = await driveClient.files.delete({
-    fileId: id,
-  });
+  try {
+    // Try direct delete first
+    const file = await driveClient.files.delete({
+      fileId: id,
+    });
 
-  deleteCaches(parents);
-
-  return file;
+    deleteCaches(parents);
+    return file;
+  } catch (error: any) {
+    console.log("Direct delete failed, trying trash:", error?.message);
+    
+    // If direct delete fails due to permissions, try moving to trash
+    try {
+      const file = await driveClient.files.update({
+        fileId: id,
+        requestBody: {
+          trashed: true,
+        },
+      });
+      
+      deleteCaches(parents);
+      return file;
+    } catch (trashError: any) {
+      console.log("Trash failed, trying to remove from parent:", trashError?.message);
+      
+      // If trash also fails, try removing from parent folder
+      try {
+        if (parents && parents.length > 0) {
+          const file = await driveClient.files.update({
+            fileId: id,
+            removeParents: parents.join(','),
+          });
+          
+          deleteCaches(parents);
+          return file;
+        }
+      } catch (removeError: any) {
+        console.error("All delete strategies failed:", removeError?.message);
+      }
+      
+      // If all strategies fail, throw the original error
+      throw error;
+    }
+  }
 }
 
 const gdrive = {

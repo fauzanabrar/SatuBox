@@ -1274,10 +1274,13 @@ export async function PUT(
 
   const context = await getUserAccessContext();
   if (!context) {
-    return NextResponse.json({
-      status: 401,
-      message: "Unauthorized",
-    });
+    return NextResponse.json(
+      {
+        status: 401,
+        message: "Unauthorized",
+      },
+      { status: 401 },
+    );
   }
 
   if (!(await canAccessFolder(id, context))) {
@@ -1291,10 +1294,13 @@ export async function PUT(
   }
 
   if (!newName) {
-    return NextResponse.json({
-      status: 400,
-      message: "Bad Request! New Name is required!",
-    });
+    return NextResponse.json(
+      {
+        status: 400,
+        message: "Bad Request! New Name is required!",
+      },
+      { status: 400 },
+    );
   }
 
   try {
@@ -1306,11 +1312,14 @@ export async function PUT(
       id: file.id,
     });
   } catch (error: any) {
-    return NextResponse.json({
-      status: 500,
-      message: "error",
-      error: error.message,
-    });
+    return NextResponse.json(
+      {
+        status: 500,
+        message: "error",
+        error: error.message,
+      },
+      { status: 500 },
+    );
   }
 }
 
@@ -1330,10 +1339,13 @@ export async function DELETE(
 
   const context = await getUserAccessContext();
   if (!context) {
-    return NextResponse.json({
-      status: 401,
-      message: "Unauthorized",
-    });
+    return NextResponse.json(
+      {
+        status: 401,
+        message: "Unauthorized",
+      },
+      { status: 401 },
+    );
   }
 
   if (!(await canAccessFolder(id, context))) {
@@ -1348,7 +1360,7 @@ export async function DELETE(
 
   try {
     const storageOwnerUsername = await getStorageOwnerUsername(id, context);
-    const deleted = await driveServices.deleteFile(id);
+    const deleted = await driveServices.deleteFile(id, context.userSession.username);
     const deletedSize = deleted?.size ? Number(deleted.size) : 0;
     if (storageOwnerUsername && deletedSize > 0) {
       await userServices.incrementStorageUsage(
@@ -1362,10 +1374,14 @@ export async function DELETE(
       message: "success delete folder",
     });
   } catch (error: any) {
-    return NextResponse.json({
-      status: 500,
-      message: "error",
-      error: error.message,
-    });
+    console.error("DELETE /api/v2/drive error:", error);
+    return NextResponse.json(
+      {
+        status: 500,
+        message: error?.message || "Failed to delete file",
+        error: error?.message,
+      },
+      { status: 500 },
+    );
   }
 }

@@ -23,6 +23,12 @@ const DialogItemDelete = ({
   isOpen,
   setIsOpen,
 }: Props) => {
+  const handleDeleteClick = async () => {
+    await handleDelete();
+    // Ensure dialog closes after delete completes
+    setIsOpen(false);
+  };
+
   return (
     <div>
       <DialogItem
@@ -47,16 +53,15 @@ const DialogItemDelete = ({
         <DialogFooter className="">
           <Button
             variant={"destructive"}
-            onClick={async () => {
-              await handleDelete();
-            }}
+            onClick={handleDeleteClick}
             className="flex gap-1 px-2"
+            disabled={loading}
           >
             <Loading loading={loading} size={20} />
             Delete
           </Button>
           <DialogClose asChild={true}>
-            <Button variant={"outline"}>Cancel</Button>
+            <Button variant={"outline"} disabled={loading}>Cancel</Button>
           </DialogClose>
         </DialogFooter>
       </DialogItem>
