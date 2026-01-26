@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getUserSession } from "@/lib/next-auth/user-session";
 import userServices from "@/services/userServices";
 import driveServices from "@/services/driveServices";
+import {
+  successResponse,
+  errorResponse,
+  unauthorizedResponse,
+  badRequestResponse,
+} from "@/lib/api/response-helpers";
 
 const parseOwnerUsername = (folderName: string) => {
   if (folderName.startsWith("user-")) {
@@ -13,13 +19,7 @@ const parseOwnerUsername = (folderName: string) => {
 export async function GET() {
   const userSession = await getUserSession();
   if (!userSession?.username) {
-    return NextResponse.json(
-      {
-        status: 401,
-        message: "Unauthorized",
-      },
-      { status: 401 },
-    );
+    return unauthorizedResponse();
   }
 
   try {
@@ -41,20 +41,9 @@ export async function GET() {
       }),
     );
 
-    return NextResponse.json({
-      status: 200,
-      message: "success",
-      data: sharedFolders.filter(Boolean),
-    });
+    return successResponse(sharedFolders.filter(Boolean));
   } catch (error: any) {
-    return NextResponse.json(
-      {
-        status: 500,
-        message: "error",
-        error: error.message,
-      },
-      { status: 500 },
-    );
+    return errorResponse(error);
   }
 }
 
@@ -62,24 +51,12 @@ export async function DELETE(request: NextRequest) {
   const { folderId } = await request.json();
 
   if (!folderId) {
-    return NextResponse.json(
-      {
-        status: 400,
-        message: "folderId is required",
-      },
-      { status: 400 },
-    );
+    return badRequestResponse("folderId is required", "Bad Request");
   }
 
   const userSession = await getUserSession();
   if (!userSession?.username) {
-    return NextResponse.json(
-      {
-        status: 401,
-        message: "Unauthorized",
-      },
-      { status: 401 },
-    );
+    return unauthorizedResponse();
   }
 
   try {
@@ -98,18 +75,8 @@ export async function DELETE(request: NextRequest) {
       // ignore owner cleanup errors
     }
 
-    return NextResponse.json({
-      status: 200,
-      message: "success",
-    });
+    return successResponse(undefined, "success", 200);
   } catch (error: any) {
-    return NextResponse.json(
-      {
-        status: 500,
-        message: "error",
-        error: error.message,
-      },
-      { status: 500 },
-    );
+    return errorResponse(error);
   }
 }

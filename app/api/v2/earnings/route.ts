@@ -4,17 +4,16 @@ import {
   listDownloadEarningsByUsername,
   listWithdrawRequestsByUsername,
 } from "@/lib/supabase/db/earnings";
+import {
+  successResponse,
+  errorResponse,
+  unauthorizedResponse,
+} from "@/lib/api/response-helpers";
 
 export async function GET() {
   const userSession = await getUserSession();
   if (!userSession?.username) {
-    return NextResponse.json(
-      {
-        status: 401,
-        message: "Unauthorized",
-      },
-      { status: 401 },
-    );
+    return unauthorizedResponse();
   }
 
   try {
@@ -42,30 +41,19 @@ export async function GET() {
 
     const availableBalance = Math.max(0, totalNet - reserved);
 
-    return NextResponse.json({
-      status: 200,
-      message: "success",
-      data: {
-        totals: {
-          gross: totalGross,
-          fee: totalFee,
-          net: totalNet,
-          reserved,
-          available: availableBalance,
-        },
-        minWithdrawAmount: 50000,
-        earnings,
-        withdrawals,
+    return successResponse({
+      totals: {
+        gross: totalGross,
+        fee: totalFee,
+        net: totalNet,
+        reserved,
+        available: availableBalance,
       },
+      minWithdrawAmount: 50000,
+      earnings,
+      withdrawals,
     });
   } catch (error: any) {
-    return NextResponse.json(
-      {
-        status: 500,
-        message: "error",
-        error: error.message,
-      },
-      { status: 500 },
-    );
+    return errorResponse(error);
   }
 }
