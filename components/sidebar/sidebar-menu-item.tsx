@@ -1,6 +1,7 @@
 import SidebarSubMenuItem from "./sidebar-submenu-item";
 import Match from "../match";
 import Switch from "../switch";
+import { memo } from "react";
 
 export interface SidebarMenuItemProps {
   item: {
@@ -13,11 +14,7 @@ export interface SidebarMenuItemProps {
   toggle?: () => void;
 }
 
-export default function SidebarMenuItem({
-  item,
-  activePath,
-  toggle,
-}: SidebarMenuItemProps) {
+function SidebarMenuItem({ item, activePath, toggle }: SidebarMenuItemProps) {
   return (
     <div className="w-full">
       <Switch>
@@ -57,3 +54,17 @@ export default function SidebarMenuItem({
     </div>
   );
 }
+
+// Memoize component - only re-render if href or activePath changes
+const MemoizedSidebarMenuItem = memo(
+  SidebarMenuItem,
+  (prevProps, nextProps) => {
+    return (
+      prevProps.item.href === nextProps.item.href &&
+      prevProps.activePath === nextProps.activePath &&
+      prevProps.toggle === nextProps.toggle
+    );
+  },
+);
+
+export default MemoizedSidebarMenuItem;

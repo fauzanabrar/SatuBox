@@ -7,7 +7,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuItem,
 } from "../ui/dropdown-menu";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useCallback, memo } from "react";
 import { mutateList } from "@/hooks/useSWRList";
 import dynamic from "next/dynamic";
 import DialogItemDelete from "./dialog-item/dialog-item-delete";
@@ -53,11 +53,7 @@ type GridItemSWRProps = {
   userSession: UserSession;
 };
 
-export default function GridItemSWR({
-  item,
-  folderId,
-  userSession,
-}: GridItemSWRProps) {
+function GridItemSWR({ item, folderId, userSession }: GridItemSWRProps) {
   const router = useRouter();
 
   const { toast } = useToast();
@@ -100,32 +96,35 @@ export default function GridItemSWR({
     file: "/images/file.svg",
   };
 
-  const image = (item: FileDrive) => {
-    if (item.fileType === "folder") {
-      return "/images/folder.svg";
-    } else if (item.fileType === "image") {
-      return `https://drive.google.com/uc?id=${item.id}&export=download`;
-    } else if (item.fileType === "video") {
-      return "/images/play.svg";
-    } else {
-      return fileIcons[item.fileType] ?? fileIcons.file;
-    }
-  };
+  const image = useCallback(
+    (item: FileDrive) => {
+      if (item.fileType === "folder") {
+        return "/images/folder.svg";
+      } else if (item.fileType === "image") {
+        return `https://drive.google.com/uc?id=${item.id}&export=download`;
+      } else if (item.fileType === "video") {
+        return "/images/play.svg";
+      } else {
+        return fileIcons[item.fileType] ?? fileIcons.file;
+      }
+    },
+    [fileIcons],
+  );
 
-  const handleOpen = () => {
+  const handleOpen = useCallback(() => {
     if (item.fileType === "folder") {
       router.push(`/list/${item.id}`);
       return;
     }
     window.open(`/share/${item.id}`, "_blank", "noopener,noreferrer");
-  };
+  }, [item.fileType, item.id, router]);
 
-  const handleDownload = () => {
+  const handleDownload = useCallback(() => {
     window.open(`/share/${item.id}`, "_blank", "noopener,noreferrer");
     setDropdownOpen(false);
-  };
+  }, [item.id]);
 
-  const handleShare = async () => {
+  const handleShare = useCallback(async () => {
     const shareUrl = `${window.location.origin}/share/${item.id}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -139,9 +138,9 @@ export default function GridItemSWR({
     } finally {
       setDropdownOpen(false);
     }
-  };
+  }, [item.id, toast]);
 
-  const handleRename = async () => {
+  const handleRename = useCallback(async () => {
     setRenameLoading(true);
     const body = {
       newName,
@@ -184,9 +183,9 @@ export default function GridItemSWR({
     } finally {
       setRenameLoading(false);
     }
-  };
+  }, [newName, item.name, item.id, folderId, toast]);
 
-  const handleDelete = async () => {
+  const handleDelete = useCallback(async () => {
     try {
       setDeleteLoading(true);
 
@@ -197,19 +196,23 @@ export default function GridItemSWR({
       if (!response.ok) {
         const data = await response.json();
         console.error("Delete API error response:", data);
-        
+
         // Provide specific error messages based on the error type
         let errorMessage = data.message || `HTTP Error: ${response.status}`;
         let errorTitle = "Delete Failed";
-        
+
         if (errorMessage.includes("not found")) {
           errorTitle = "File Not Found";
-          errorMessage = "This file no longer exists in storage. Refresh the page to update the list.";
-        } else if (errorMessage.includes("permission") || errorMessage.includes("Forbidden")) {
+          errorMessage =
+            "This file no longer exists in storage. Refresh the page to update the list.";
+        } else if (
+          errorMessage.includes("permission") ||
+          errorMessage.includes("Forbidden")
+        ) {
           errorTitle = "Permission Denied";
           errorMessage = "You don't have permission to delete this file.";
         }
-        
+
         throw new Error(errorMessage);
       }
 
@@ -236,35 +239,42 @@ export default function GridItemSWR({
       }
     } catch (error: any) {
       console.error("Delete error:", error);
-      
+
       // Extract error title from error message if it contains specific keywords
       let errorTitle = "Delete Failed";
-      if (error.message?.includes("not found") || error.message?.includes("Not Found")) {
+      if (
+        error.message?.includes("not found") ||
+        error.message?.includes("Not Found")
+      ) {
         errorTitle = "File Not Found";
-      } else if (error.message?.includes("permission") || error.message?.includes("Permission")) {
+      } else if (
+        error.message?.includes("permission") ||
+        error.message?.includes("Permission")
+      ) {
         errorTitle = "Permission Denied";
       }
-      
+
       toast({
         variant: "destructive",
         title: errorTitle,
-        description: error.message || "An error occurred while deleting the file",
+        description:
+          error.message || "An error occurred while deleting the file",
         duration: 5000,
       });
-      
+
       // Close dialog even on error
       setIsDelete(false);
       handleDialogItemOpenChange(false);
       setDropdownOpen(false);
-      
+
       // Still refresh the list to show current state
       await mutateList(folderId);
     } finally {
       setDeleteLoading(false);
     }
-  };
+  }, [item.id, folderId, toast]);
 
-  const handleAddWhitelist = async () => {
+  const handleAddWhitelist = useCallback(async () => {
     try {
       const body = {
         fileId: item.id,
@@ -291,90 +301,102 @@ export default function GridItemSWR({
         duration: 5000,
       });
     }
-  };
+  }, [item.id, inputWhitelist, folderId, toast]);
 
-  const handleRemoveWhitelist = (username: string) => async () => {
-    try {
-      const body = {
-        fileId: item.id,
-        whitelist: username,
-        remove: true,
-      };
+  const handleRemoveWhitelist = useCallback(
+    (username: string) => async () => {
+      try {
+        const body = {
+          fileId: item.id,
+          whitelist: username,
+          remove: true,
+        };
 
-      const response = await fetch(`/api/v2/restrict`, {
-        method: "PUT",
-        body: JSON.stringify(body),
-      });
+        const response = await fetch(`/api/v2/restrict`, {
+          method: "PUT",
+          body: JSON.stringify(body),
+        });
 
-      const data = await response.json();
+        const data = await response.json();
 
-      if (data.status === 200 || data.status === 201) {
-        mutateList(folderId);
+        if (data.status === 200 || data.status === 201) {
+          mutateList(folderId);
+        }
+      } catch (error: any) {
+        toast({
+          variant: "destructive",
+          title: "Remove Whitelist Failed",
+          description: error.message,
+          duration: 5000,
+        });
       }
-    } catch (error: any) {
-      toast({
-        variant: "destructive",
-        title: "Remove Whitelist Failed",
-        description: error.message,
-        duration: 5000,
-      });
-    }
-  };
+    },
+    [item.id, folderId, toast],
+  );
 
-  const changeRestrict = async (newRestrict: boolean) => {
-    try {
-      const body = {
-        fileId: item.id,
-      };
+  const changeRestrict = useCallback(
+    async (newRestrict: boolean) => {
+      try {
+        const body = {
+          fileId: item.id,
+        };
 
-      const response = await fetch(`/api/v2/restrict`, {
-        method: newRestrict ? "POST" : "DELETE",
-        body: JSON.stringify(body),
-      });
+        const response = await fetch(`/api/v2/restrict`, {
+          method: newRestrict ? "POST" : "DELETE",
+          body: JSON.stringify(body),
+        });
 
-      const data = await response.json();
+        const data = await response.json();
 
-      if (data.status === 200 || data.status === 201) {
-        mutateList(folderId);
+        if (data.status === 200 || data.status === 201) {
+          mutateList(folderId);
+        }
+      } catch (error: any) {
+        throw error;
       }
-    } catch (error: any) {
-      throw error;
-    }
-  };
+    },
+    [item.id, folderId],
+  );
 
-  const handleRestrict = async (newRestrict: boolean) => {
-    setRestrictLoading(true);
-    try {
-      await changeRestrict(newRestrict);
-    } catch (error: any) {
-      toast({
-        variant: "destructive",
-        title: "Restrict Failed",
-        description: error.message,
-        duration: 5000,
-      });
-    } finally {
-      handleDialogItemOpenChange(false);
-      setDropdownOpen(false);
-      setRestrictLoading(false);
-    }
-  };
+  const handleRestrict = useCallback(
+    async (newRestrict: boolean) => {
+      setRestrictLoading(true);
+      try {
+        await changeRestrict(newRestrict);
+      } catch (error: any) {
+        toast({
+          variant: "destructive",
+          title: "Restrict Failed",
+          description: error.message,
+          duration: 5000,
+        });
+      } finally {
+        handleDialogItemOpenChange(false);
+        setDropdownOpen(false);
+        setRestrictLoading(false);
+      }
+    },
+    [changeRestrict, toast],
+  );
 
   // Dropdown Handler
-  const handleDialogItemSelect = () => {
+  const handleDialogItemSelect = useCallback(() => {
     focusRef.current = dropdownTriggerRef.current;
-  };
+  }, []);
 
-  const handleDialogItemOpenChange = (open: boolean) => {
-    setHasDialogOpen((prev) => open);
+  const handleDialogItemOpenChange = useCallback(
+    (open: boolean) => {
+      setHasDialogOpen((prev) => open);
 
-    setIsRestrict(false);
-    setRestrictSelected(item.isRestrict!!);
-    setIsRename(false);
-    setIsDelete(false);
-    setIsPaidDownload(false);
-    setIsDetails(false);
-  };
+      setIsRestrict(false);
+      setRestrictSelected(item.isRestrict!!);
+      setIsRename(false);
+      setIsDelete(false);
+      setIsPaidDownload(false);
+      setIsDetails(false);
+    },
+    [item.isRestrict],
+  );
 
   return (
     <div>
@@ -445,22 +467,22 @@ export default function GridItemSWR({
                 </Show>
                 <Show when={item.fileType !== "folder"}>
                   <DropdownMenuItem
-                    className="cursor-pointer flex items-center gap-2"
+                    className="flex cursor-pointer items-center gap-2"
                     onSelect={(event) => {
                       event.preventDefault();
                       handleShare();
                     }}
                   >
-                    <Link className="w-4 h-4" /> Share link
+                    <Link className="h-4 w-4" /> Share link
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    className="cursor-pointer flex items-center gap-2"
+                    className="flex cursor-pointer items-center gap-2"
                     onSelect={(event) => {
                       event.preventDefault();
                       handleDownload();
                     }}
                   >
-                    <Download className="w-4 h-4" /> Download
+                    <Download className="h-4 w-4" /> Download
                   </DropdownMenuItem>
                   <DialogItemDetails
                     file={item}
@@ -495,3 +517,17 @@ export default function GridItemSWR({
     </div>
   );
 }
+
+// Memoize component with custom equality check on item ID and folder ID
+// Only re-render if these critical values change
+const MemoizedGridItemSWR = memo(GridItemSWR, (prevProps, nextProps) => {
+  // Only compare item.id, folderId, and userSession.id
+  // Skip comparing full item object as its fields may update frequently
+  return (
+    prevProps.item.id === nextProps.item.id &&
+    prevProps.folderId === nextProps.folderId &&
+    prevProps.userSession.id === nextProps.userSession.id
+  );
+});
+
+export default MemoizedGridItemSWR;

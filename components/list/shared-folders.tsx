@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useCallback } from "react";
 import useSWR from "swr";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -32,49 +32,64 @@ export default function SharedFolders() {
     () => pathname.split("/").filter(Boolean),
     [pathname],
   );
-  const isRootList = segments.length === 1 && segments[0] === "list";
+  const isRootList = useMemo(
+    () => segments.length === 1 && segments[0] === "list",
+    [segments],
+  );
 
   const { toast } = useToast();
   const { data, isLoading, mutate } = useSWR(
     isRootList ? "/api/v2/shared-folders" : null,
     fetcher,
+    {
+      revalidateOnFocus: false,
+      dedupingInterval: 60000, // Dedupe requests for 1 minute
+    },
   );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const sharedFolders = (data?.data as SharedFolder[]) || [];
 
-  const handleLeave = async (folderId: string) => {
-    try {
-      setBusyId(folderId);
-      const response = await fetch("/api/v2/shared-folders", {
-        method: "DELETE",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ folderId }),
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result?.message || "Failed to leave folder");
+  // Memoize shared folders list to prevent unnecessary re-renders of children
+  const sharedFolders = useMemo(
+    () => (data?.data as SharedFolder[]) || [],
+    [data?.data],
+  );
+
+  const handleLeave = useCallback(
+    async (folderId: string) => {
+      try {
+        setBusyId(folderId);
+        const response = await fetch("/api/v2/shared-folders", {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ folderId }),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result?.message || "Failed to leave folder");
+        }
+        toast({
+          variant: "success",
+          title: "Left shared folder",
+          duration: 3000,
+        });
+        setConfirmId(null);
+        await mutate();
+      } catch (error: any) {
+        toast({
+          variant: "destructive",
+          title: "Failed to leave folder",
+          description: error?.message || "Something went wrong.",
+          duration: 5000,
+        });
+      } finally {
+        setBusyId(null);
       }
-      toast({
-        variant: "success",
-        title: "Left shared folder",
-        duration: 3000,
-      });
-      setConfirmId(null);
-      await mutate();
-    } catch (error: any) {
-      toast({
-        variant: "destructive",
-        title: "Failed to leave folder",
-        description: error?.message || "Something went wrong.",
-        duration: 5000,
-      });
-    } finally {
-      setBusyId(null);
-    }
-  };
+    },
+    [toast, mutate],
+  );
 
   if (!isRootList) return null;
 
