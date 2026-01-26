@@ -422,6 +422,8 @@ export async function GET(
       const progressData = await getUploadProgress(uploadId);
       const state = mapUrlUploadState(await job.getState());
 
+      console.log(`Progress API - uploadId: ${uploadId}, progressData:`, progressData);
+
       return NextResponse.json({
         status: 200,
         message: "success",
