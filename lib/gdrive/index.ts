@@ -4,6 +4,7 @@ import type { JWTInput } from "google-auth-library";
 import { Buffer } from "buffer";
 import { Readable } from "stream";
 import { cache, cacheKey, deleteCache, deleteCaches } from "../node-cache";
+import { getSystemSetting } from "../supabase/db/system-settings";
 
 let dClient: ReturnType<typeof drive> | undefined;
 let parsedCredentials: JWTInput | undefined;
@@ -35,10 +36,11 @@ type OAuthEnvConfig = {
   refreshToken: string;
 };
 
-const getOAuthConfig = (): OAuthEnvConfig | null => {
-  const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() ?? "";
-  const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() ?? "";
-  const refreshToken = process.env.GOOGLE_OAUTH_REFRESH_TOKEN?.trim() ?? "";
+const getOAuthConfig = async (): Promise<OAuthEnvConfig | null> => {
+  // Try database first, fallback to env variables
+  const clientId = await getSystemSetting("google_oauth_client_id", "GOOGLE_OAUTH_CLIENT_ID");
+  const clientSecret = await getSystemSetting("google_oauth_client_secret", "GOOGLE_OAUTH_CLIENT_SECRET");
+  const refreshToken = await getSystemSetting("google_oauth_refresh_token", "GOOGLE_OAUTH_REFRESH_TOKEN");
 
   const hasAny = clientId || clientSecret || refreshToken;
   if (!hasAny) return null;
@@ -59,7 +61,7 @@ const createOAuthClient = (config: OAuthEnvConfig) => {
 };
 
 export async function getDriveClient() {
-  const auth = getDriveAuthClient();
+  const auth = await getDriveAuthClient();
   if (!dClient) {
     dClient = drive({
       version: "v3",
@@ -70,8 +72,8 @@ export async function getDriveClient() {
   return dClient;
 }
 
-const getDriveAuthClient = (): OAuth2Client => {
-  const oauthConfig = getOAuthConfig();
+const getDriveAuthClient = async (): Promise<OAuth2Client> => {
+  const oauthConfig = await getOAuthConfig();
   const desiredMode = oauthConfig ? "oauth" : "service";
 
   if (authClient && authMode === desiredMode) {
@@ -105,7 +107,8 @@ const getDriveAuthClient = (): OAuth2Client => {
 };
 
 export async function getDriveAccessToken() {
-  const token = await getDriveAuthClient().getAccessToken();
+  const authClient = await getDriveAuthClient();
+  const token = await authClient.getAccessToken();
   const accessToken = typeof token === "string" ? token : token?.token;
 
   if (!accessToken) {

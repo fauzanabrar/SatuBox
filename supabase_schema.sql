@@ -155,3 +155,18 @@ CREATE TABLE IF NOT EXISTS upload_progress (
 
 CREATE INDEX idx_upload_progress_updated ON upload_progress(updated_at);
 CREATE INDEX idx_upload_progress_state ON upload_progress(state);
+
+-- System settings (for dynamic configuration without redeployment)
+CREATE TABLE IF NOT EXISTS system_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  description TEXT,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Insert default Google OAuth settings (will be updated via admin panel)
+INSERT INTO system_settings (key, value, description) VALUES
+  ('google_oauth_refresh_token', '', 'Google OAuth Refresh Token for Drive API'),
+  ('google_oauth_client_id', '', 'Google OAuth Client ID'),
+  ('google_oauth_client_secret', '', 'Google OAuth Client Secret')
+ON CONFLICT (key) DO NOTHING;

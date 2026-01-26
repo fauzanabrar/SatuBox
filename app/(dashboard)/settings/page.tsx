@@ -11,6 +11,7 @@ import FormChangeEmail from "./form-change-email";
 import FormChangePassword from "./form-change-password";
 import FormEditUser from "./form-edit-user";
 import FolderShare from "./folder-share";
+import FormGoogleOAuth from "./form-google-oauth";
 import ThemeToggle from "@/components/theme-toggle";
 import { policyLinks, siteConfig } from "@/lib/config/site";
 
@@ -120,6 +121,26 @@ export default async function SettingsPage() {
                 </div>
               </AccordionContent>
             </AccordionItem>
+            {userSession?.role === "admin" && (
+              <AccordionItem
+                value="google-oauth"
+                className={accordionItemClassName}
+              >
+                <AccordionTrigger className={accordionTriggerClassName}>
+                  <div className="flex flex-col text-left">
+                    <span>Google Drive API (Admin)</span>
+                    <span className="text-xs text-muted-foreground">
+                      Update OAuth refresh token without redeployment.
+                    </span>
+                  </div>
+                </AccordionTrigger>
+                <AccordionContent className="px-4">
+                  <div className="rounded-xl bg-muted/30 p-4">
+                    <FormGoogleOAuth />
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+            )}
           </Accordion>
         </div>
         <div className="mt-6 max-w-xl rounded-2xl border bg-background p-5">
