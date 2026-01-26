@@ -2,27 +2,18 @@ import { getUserSession } from "@/lib/next-auth/user-session";
 import userServices from "@/services/userServices";
 import { PLANS } from "@/lib/billing/plans";
 import { NextRequest, NextResponse } from "next/server";
+import {
+  successResponse,
+  errorResponse,
+  badRequestResponse,
+} from "@/lib/api/response-helpers";
 
 export async function GET() {
   try {
     const users = await userServices.list();
-
-    return NextResponse.json({
-      status: 200,
-      message: "success",
-      users,
-    });
+    return successResponse({ users });
   } catch (error: any) {
-    return NextResponse.json(
-      {
-        status: 500,
-        message: "error",
-        error: error.message,
-      },
-      {
-        status: 500,
-      },
-    );
+    return errorResponse(error);
   }
 }
 
@@ -38,14 +29,9 @@ export async function PUT(request: NextRequest) {
   } = await request.json();
 
   if (!oldUsername || !role) {
-    return NextResponse.json(
-      {
-        status: 400,
-        message: "Bad Request! oldUsername and Role is required!",
-      },
-      {
-        status: 400,
-      },
+    return badRequestResponse(
+      "oldUsername and Role are required",
+      "Bad Request",
     );
   }
 
@@ -53,15 +39,7 @@ export async function PUT(request: NextRequest) {
   const userSession = await getUserSession();
 
   if (!userSession) {
-    return NextResponse.json(
-      {
-        status: 401,
-        message: "Unauthorized",
-      },
-      {
-        status: 401,
-      },
-    );
+    return badRequestResponse("Not authenticated", "Unauthorized");
   }
 
   const hasPlanUpdate = Boolean(planId);
@@ -210,21 +188,8 @@ export async function DELETE(request: NextRequest) {
 
   try {
     await userServices.remove(username);
-
-    return NextResponse.json({
-      status: 200,
-      message: "success",
-    });
+    return successResponse(undefined, "success", 200);
   } catch (error: any) {
-    return NextResponse.json(
-      {
-        status: 500,
-        message: "error",
-        error: error.message,
-      },
-      {
-        status: 500,
-      },
-    );
+    return errorResponse(error);
   }
 }
