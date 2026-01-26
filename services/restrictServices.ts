@@ -32,8 +32,10 @@ async function getById(id: string): Promise<DatabaseRestriction> {
     if (!restrict) throw new Error("restrict not found");
 
     return restrict;
-  } catch (error: any) {
-    throw new Error(error);
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Unknown error";
+    throw new Error(errorMessage);
   }
 }
 
@@ -55,8 +57,10 @@ async function addFile(fileId: string, username: string): Promise<string> {
     const restrictId = await createRestrictFile(fileId, username);
 
     return restrictId;
-  } catch (error: any) {
-    throw new Error(error);
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Unknown error";
+    throw new Error(errorMessage);
   }
 }
 

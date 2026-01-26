@@ -1,18 +1,19 @@
-import { NextAuthOptions } from "next-auth";
+import { NextAuthOptions, JWT } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { DatabaseUser, getUserByUsername } from "@/lib/supabase/db/users";
 import { compare } from "bcryptjs";
-import { SessionType } from "@/types/api/auth";
+import { SessionType, UserSession } from "@/types/api/auth";
 
-interface UserToken {
+interface UserToken extends JWT {
   id: string;
   name: string;
   username: string;
   role: string;
-  sub: string;
-  iat: number;
-  exp: number;
-  jti: string;
+}
+
+interface CredentialsInput {
+  username?: string;
+  password?: string;
 }
 
 export const authOptions: NextAuthOptions = {
@@ -28,17 +29,21 @@ export const authOptions: NextAuthOptions = {
           placeholder: "password",
         },
       },
-      async authorize(credentials) {
+      async authorize(credentials): Promise<Partial<UserSession> | null> {
         // check credentials to db
         try {
+          if (!credentials?.username || !credentials?.password) {
+            return null;
+          }
+
           const user: DatabaseUser | null = await getUserByUsername(
-            credentials?.username as string,
+            credentials.username,
           );
           if (!user) {
             return null;
           }
           const comparedPassword = await compare(
-            credentials?.password as string,
+            credentials.password,
             user.password,
           );
           if (comparedPassword) {
@@ -60,7 +65,13 @@ export const authOptions: NextAuthOptions = {
     strategy: "jwt",
   },
   callbacks: {
-    async jwt({ token, user }: any): Promise<any> {
+    async jwt({
+      token,
+      user,
+    }: {
+      token: JWT;
+      user?: Partial<UserSession>;
+    }): Promise<UserToken> {
       if (user) {
         token.id = user.id;
         token.role = user.role;
@@ -68,13 +79,19 @@ export const authOptions: NextAuthOptions = {
       }
       return token as UserToken;
     },
-    async session({ session, token }: any): Promise<any> {
+    async session({
+      session,
+      token,
+    }: {
+      session: SessionType;
+      token: UserToken;
+    }): Promise<SessionType> {
       if (session.user) {
         session.user.id = token.id;
         session.user.role = token.role;
         session.user.username = token.username;
       }
-      return session as SessionType;
+      return session;
     },
   },
   pages: {

@@ -130,7 +130,9 @@ async function ensureRootFolder(username: string) {
   if (user.root_folder_id) {
     try {
       // Get the current folder's parents to check if it's under the correct root
-      const currentParent = await gdrive.getAllParentsFolder(user.root_folder_id);
+      const currentParent = await gdrive.getAllParentsFolder(
+        user.root_folder_id,
+      );
 
       if (currentParent && currentParent.id !== parentId) {
         // The user's folder is under the wrong root, so update it to the new root
@@ -149,7 +151,10 @@ async function ensureRootFolder(username: string) {
       // Folder is already under the correct root
       return user.root_folder_id;
     } catch (error) {
-      console.error(`Error checking parent folder for user ${username}:`, error);
+      console.error(
+        `Error checking parent folder for user ${username}:`,
+        error,
+      );
       // If there's an error checking the parent, return the existing folder ID
       return user.root_folder_id;
     }
@@ -326,7 +331,9 @@ async function addSharedWithUsername(
   if (!shared.includes(targetUsername)) {
     shared.push(targetUsername);
 
-    await updateUserByUsername(ownerUsername, { shared_with_usernames: shared });
+    await updateUserByUsername(ownerUsername, {
+      shared_with_usernames: shared,
+    });
   }
 
   return shared;
@@ -360,17 +367,18 @@ async function updateBillingMeta(
   await updateUserByUsername(username, updates);
 }
 
-async function add(registerUser: RegisterUser) {
+async function add(registerUser: RegisterUser): Promise<DatabaseUser> {
   try {
     const user = await createUser(registerUser);
-
     return user;
-  } catch (error: any) {
-    throw new Error(error);
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Failed to create user";
+    throw new Error(errorMessage);
   }
 }
 
-async function update(registerUser: ChangedUser) {
+async function update(registerUser: ChangedUser): Promise<DatabaseUser> {
   try {
     // check if the user exist
     const user = await getUserByUsername(registerUser.username);
@@ -387,12 +395,14 @@ async function update(registerUser: ChangedUser) {
     const updatedUser = await updateUser(changedUser);
 
     return updatedUser;
-  } catch (error: any) {
-    throw new Error(error);
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Failed to update user";
+    throw new Error(errorMessage);
   }
 }
 
-async function remove(username: string) {
+async function remove(username: string): Promise<DatabaseUser> {
   try {
     // check if the user exist
 
@@ -403,8 +413,10 @@ async function remove(username: string) {
     const removedUser = await deleteUser(username);
 
     return removedUser;
-  } catch (error: any) {
-    throw new Error(error);
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Failed to delete user";
+    throw new Error(errorMessage);
   }
 }
 
