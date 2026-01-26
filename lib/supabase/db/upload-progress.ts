@@ -70,8 +70,6 @@ export const updateUploadProgress = async (
 ) => {
   const supabase = getSupabaseClient();
 
-  console.log(`Updating progress for ${uploadId}:`, update);
-
   const { error } = await supabase
     .from("upload_progress")
     .update({
@@ -82,8 +80,6 @@ export const updateUploadProgress = async (
 
   if (error) {
     console.warn("Failed to update upload progress:", error);
-  } else {
-    console.log(`Successfully updated progress for ${uploadId}`);
   }
 };
 

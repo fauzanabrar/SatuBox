@@ -123,7 +123,7 @@ export default function InputFile({}: InputFileProps) {
 
       urlPollTimeoutRef.current = window.setTimeout(
         () => pollUrlStatus(uploadId),
-        1000,
+        3000, // Changed from 1000ms to 3000ms (3 seconds) to reduce Supabase reads
       );
     } catch (error) {
       setUrlLoading(false);
