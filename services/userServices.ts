@@ -392,7 +392,14 @@ async function update(registerUser: ChangedUser): Promise<DatabaseUser> {
       role: registerUser.role,
     };
 
-    const updatedUser = await updateUser(changedUser);
+    await updateUser(changedUser);
+
+    // Fetch the updated user to return
+    const updatedUser = await getUserByUsername(
+      registerUser.newUsername || registerUser.username,
+    );
+
+    if (!updatedUser) throw new Error("Failed to retrieve updated user");
 
     return updatedUser;
   } catch (error) {
@@ -405,14 +412,15 @@ async function update(registerUser: ChangedUser): Promise<DatabaseUser> {
 async function remove(username: string): Promise<DatabaseUser> {
   try {
     // check if the user exist
-
     const user = await getUserByUsername(username);
 
     if (!user) throw new Error("User not found");
 
-    const removedUser = await deleteUser(username);
+    // Delete the user first
+    await deleteUser(username);
 
-    return removedUser;
+    // Return the user data that was deleted
+    return user;
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : "Failed to delete user";
