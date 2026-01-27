@@ -27,6 +27,7 @@ const TEST_FOLDER_ID = process.env.TEST_FOLDER_ID || "root";
 let sessionCookie: string;
 let apiKey: string;
 let apiKeyId: string;
+let pendingRequests: AbortController[] = [];
 
 describe("API Uploader Integration Tests", () => {
   beforeAll(async () => {
@@ -57,11 +58,22 @@ describe("API Uploader Integration Tests", () => {
   afterAll(async () => {
     // Cleanup: Delete test API key if it exists
     if (apiKeyId && sessionCookie) {
-      await fetch(`${STAGING_BASE_URL}/api/v2/api-keys?id=${apiKeyId}`, {
-        method: "DELETE",
-        headers: { Cookie: sessionCookie },
-      });
+      try {
+        await fetch(`${STAGING_BASE_URL}/api/v2/api-keys?id=${apiKeyId}`, {
+          method: "DELETE",
+          headers: { Cookie: sessionCookie },
+        });
+      } catch (e) {
+        // Ignore cleanup errors
+      }
     }
+
+    // Cancel all pending requests
+    pendingRequests.forEach((controller) => controller.abort());
+    pendingRequests = [];
+
+    // Force exit after a short delay to ensure cleanup
+    await new Promise((resolve) => setTimeout(resolve, 500));
   });
 
   describe("API Key Management", () => {
