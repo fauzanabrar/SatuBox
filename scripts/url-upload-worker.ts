@@ -19,6 +19,7 @@ import {
   parseM3u8Content,
   downloadAndMergeSegments,
   estimateSegmentsSize,
+  validateSegmentUrls,
 } from "@/lib/m3u8/parser";
 
 const PROGRESS_UPDATE_INTERVAL_MS = 10000;
@@ -276,8 +277,24 @@ const uploadFromUrl = async (
     if (isM3u8) {
       console.log(`[${job.id}] Detected M3U8 playlist, processing...`);
 
-      // Read M3U8 content
-      const m3u8Content = await response.text();
+      // Read M3U8 content - make sure we're reading as text
+      let m3u8Content: string;
+      try {
+        m3u8Content = await response.text();
+      } catch (readError) {
+        console.error(
+          `[${job.id}] Failed to read M3U8 content:`,
+          readError instanceof Error ? readError.message : "Unknown error",
+        );
+        throw new Error(
+          `Failed to read M3U8 file: ${readError instanceof Error ? readError.message : "Unknown error"}`,
+        );
+      }
+
+      if (!m3u8Content || m3u8Content.trim().length === 0) {
+        throw new Error("M3U8 file is empty");
+      }
+
       const parsed = parseM3u8Content(m3u8Content);
 
       if (!parsed.isValid || parsed.segments.length === 0) {
@@ -310,6 +327,19 @@ const uploadFromUrl = async (
         });
 
         try {
+          // Validate segment URLs first
+          console.log(`[${job.id}] Validating M3U8 segment URLs...`);
+          const validation = await validateSegmentUrls(url, parsed.segments);
+          console.log(
+            `[${job.id}] Segment validation: ${validation.valid} valid, ${validation.invalid} invalid`,
+          );
+          if (validation.invalid > 0) {
+            console.warn(
+              `[${job.id}] Some segments are inaccessible:`,
+              validation.errors,
+            );
+          }
+
           // Estimate total size
           const estimatedSize = await estimateSegmentsSize(
             url,
@@ -317,6 +347,10 @@ const uploadFromUrl = async (
           );
           console.log(
             `[${job.id}] Estimated M3U8 video size: ${Math.round(estimatedSize / 1024 / 1024)}MB`,
+          );
+
+          console.log(
+            `[${job.id}] M3U8 segments: ${parsed.segments.map((s) => s.uri).join(", ")}`,
           );
 
           // Merge segments into video stream

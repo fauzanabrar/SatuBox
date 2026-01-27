@@ -165,8 +165,13 @@ export async function downloadAndMergeSegments(
 
     // Write concat file for ffmpeg
     const concatFile = join(tempDir, "concat.txt");
+    // FFmpeg concat demuxer format requires proper escaping
     const concatContent = segmentUrls
-      .map((url) => `file '${url.replace(/'/g, "\\'")}'`)
+      .map((url) => {
+        // Escape quotes and backslashes for FFmpeg concat format
+        const escapedUrl = url.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        return `file '${escapedUrl}'`;
+      })
       .join("\n");
     await writeFile(concatFile, concatContent);
 
@@ -220,8 +225,14 @@ export async function downloadAndMergeSegments(
         })
         .on("error", (err: any) => {
           console.error("[M3U8] FFmpeg error:", err);
+          console.error("[M3U8] Error details:", {
+            message: err.message,
+            code: err.code,
+          });
           reject(
-            new Error(`FFmpeg merge failed: ${err.message || "Unknown error"}`),
+            new Error(
+              `FFmpeg merge failed: ${err.message || "Unknown error"}. This may be due to invalid segment URLs or inaccessible segments.`,
+            ),
           );
         });
 
@@ -236,6 +247,38 @@ export async function downloadAndMergeSegments(
     }
     throw error;
   }
+}
+
+/**
+ * Validate that segment URLs are accessible
+ */
+export async function validateSegmentUrls(
+  playlistUrl: string,
+  segments: M3u8Segment[],
+): Promise<{ valid: number; invalid: number; errors: Record<string, string> }> {
+  const errors: Record<string, string> = {};
+  let validCount = 0;
+  let invalidCount = 0;
+
+  // Test first 3 segments to avoid timeout
+  for (const segment of segments.slice(0, 3)) {
+    const segmentUrl = resolveSegmentUrl(playlistUrl, segment.uri);
+    try {
+      const response = await fetch(segmentUrl, { method: "HEAD" });
+      if (response.ok) {
+        validCount++;
+      } else {
+        invalidCount++;
+        errors[segmentUrl] = `HTTP ${response.status}`;
+      }
+    } catch (error) {
+      invalidCount++;
+      errors[segmentUrl] =
+        error instanceof Error ? error.message : "Unknown error";
+    }
+  }
+
+  return { valid: validCount, invalid: invalidCount, errors };
 }
 
 /**
