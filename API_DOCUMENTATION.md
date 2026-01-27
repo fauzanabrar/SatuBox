@@ -7,6 +7,10 @@ Upload files to SatuBox programmatically using the API. Two methods available:
 1. **Direct Upload** - Upload files immediately (synchronous)
 2. **URL Upload** - Queue a file from URL (asynchronous with progress polling)
 
+### Special Features
+
+- **M3U8 Auto-Conversion**: When uploading M3U8 playlist files (.m3u8) via URL upload, the system automatically detects the playlist, downloads all video segments, merges them into a single MP4 video file, and uploads the complete video to your storage. No manual conversion needed!
+
 ---
 
 ## Authentication
@@ -245,6 +249,77 @@ curl -X POST https://api.satubox.com/api/v2/upload/url \
   }
 }
 ```
+
+---
+
+## M3U8 Video Conversion
+
+When you upload an M3U8 playlist file via URL upload, SatuBox automatically converts it to a complete MP4 video.
+
+### How It Works
+
+1. **Detection**: System detects `.m3u8` file extension or `application/vnd.apple.mpegurl` MIME type
+2. **Parsing**: Parses the M3U8 playlist to extract all video segment URLs
+3. **Download**: Downloads all video segments from the source
+4. **Merging**: Uses FFmpeg to merge segments into a single MP4 file (no re-encoding for speed)
+5. **Upload**: Uploads the complete MP4 video to your Google Drive storage
+6. **Naming**: Automatically renames file from `.m3u8` to `.mp4`
+
+### Example
+
+```bash
+# Upload M3U8 playlist - it will be converted to MP4 automatically
+curl -X POST https://api.satubox.com/api/v2/upload/url \
+  -H "X-API-Key: your-api-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://example.com/stream/playlist.m3u8",
+    "fileName": "my-video.m3u8",
+    "folderId": "123abc"
+  }'
+
+# Response: Upload queued
+{
+  "status": 202,
+  "message": "Upload queued successfully",
+  "data": {
+    "uploadId": "job-uuid",
+    "url": "https://example.com/stream/playlist.m3u8",
+    "status": "queued"
+  }
+}
+
+# Poll progress - you'll see "Converting..." status
+{
+  "status": 200,
+  "data": {
+    "uploadId": "job-uuid",
+    "state": "uploading",
+    "fileName": "my-video.mp4 (Converting...)",
+    "percentage": 45
+  }
+}
+
+# Final result - complete MP4 video uploaded
+{
+  "status": 200,
+  "data": {
+    "uploadId": "job-uuid",
+    "state": "completed",
+    "fileName": "my-video.mp4",
+    "fileId": "google-drive-file-id",
+    "percentage": 100
+  }
+}
+```
+
+### Notes
+
+- M3U8 conversion only works with **URL uploads**, not direct file uploads
+- The system handles both VOD (Video on Demand) and live stream playlists
+- If parsing fails, the original M3U8 file is uploaded as-is (fallback)
+- Large videos are supported thanks to Google Drive's resumable upload
+- Storage quota is checked before and after upload to prevent overages
 
 ---
 

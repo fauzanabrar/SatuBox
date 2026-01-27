@@ -14,6 +14,12 @@ import {
   type UploadProgressUpdate,
 } from "@/lib/supabase/db/upload-progress";
 import { deleteCache } from "@/lib/node-cache";
+import {
+  isM3u8File,
+  parseM3u8Content,
+  downloadAndMergeSegments,
+  estimateSegmentsSize,
+} from "@/lib/m3u8/parser";
 
 const PROGRESS_UPDATE_INTERVAL_MS = 10000;
 
@@ -104,6 +110,123 @@ const getStorageStatus = async (username: string) => {
   };
 };
 
+/**
+ * Upload a stream to Google Drive with progress tracking
+ */
+const uploadToGDrive = async (
+  job: Job<UrlUploadJobData, UrlUploadProgress, string>,
+  stream: Readable,
+  fileName: string,
+  mimeType: string,
+  totalBytes: number | null,
+  storageOwnerUsername: string,
+  targetFolderId: string,
+) => {
+  await updateJobProgress(job, {
+    state: "uploading",
+    uploadedBytes: 0,
+    totalBytes,
+    fileName,
+  });
+
+  const storage = await getStorageStatus(storageOwnerUsername);
+  if (storage.blocked) {
+    throw new Error("Plan expired. Storage exceeds free limit.");
+  }
+
+  if (
+    storage.limitBytes > 0 &&
+    totalBytes !== null &&
+    storage.usedBytes + totalBytes > storage.limitBytes
+  ) {
+    throw new Error("Storage limit exceeded");
+  }
+
+  const { progress, getBytes, flush } = createProgressStream(
+    (uploadedBytes) => {
+      void updateJobProgress(job, {
+        state: "uploading",
+        uploadedBytes,
+        totalBytes,
+        fileName,
+      });
+    },
+  );
+
+  const uploadStream = stream.pipe(progress);
+
+  const uploaded = await driveServices.addFile(
+    {
+      name: fileName,
+      mimeType,
+      content: uploadStream,
+    },
+    targetFolderId,
+  );
+
+  flush();
+
+  const sizeFromDrive = uploaded?.size ? Number(uploaded.size) : NaN;
+  const uploadedSize = Number.isFinite(sizeFromDrive)
+    ? sizeFromDrive
+    : (totalBytes ?? getBytes());
+
+  const finalStorage = await getStorageStatus(storageOwnerUsername);
+  if (finalStorage.blocked) {
+    if (uploaded?.id) {
+      await driveServices.deleteFile(uploaded.id);
+    }
+    throw new Error("Plan expired. Storage exceeds free limit.");
+  }
+
+  if (
+    finalStorage.limitBytes > 0 &&
+    uploadedSize > 0 &&
+    finalStorage.usedBytes + uploadedSize > finalStorage.limitBytes
+  ) {
+    if (uploaded?.id) {
+      await driveServices.deleteFile(uploaded.id);
+    }
+    throw new Error("Storage limit exceeded");
+  }
+
+  if (uploadedSize > 0) {
+    await userServices.incrementStorageUsage(
+      storageOwnerUsername,
+      uploadedSize,
+    );
+  }
+
+  const total = totalBytes ?? uploadedSize;
+  await updateJobProgress(job, {
+    state: "completed",
+    uploadedBytes: uploadedSize,
+    totalBytes: total,
+    fileName,
+    fileId: uploaded?.id,
+  });
+
+  // Invalidate folder cache so UI reflects the new file immediately
+  if (targetFolderId) {
+    try {
+      deleteCache(targetFolderId);
+    } catch (e) {
+      console.warn(
+        `[${job.id}] Failed to invalidate cache for folder`,
+        targetFolderId,
+        e,
+      );
+    }
+  }
+
+  return {
+    fileId: uploaded?.id,
+    uploadedBytes: uploadedSize,
+    totalBytes: total,
+    fileName,
+  };
+};
+
 const uploadFromUrl = async (
   job: Job<UrlUploadJobData, UrlUploadProgress, string>,
 ) => {
@@ -117,7 +240,6 @@ const uploadFromUrl = async (
     console.log(`[${job.id}] Created initial progress record in Supabase`);
   } catch (error) {
     console.error(`[${job.id}] Failed to create progress in Supabase:`, error);
-    // Continue anyway, progress tracking is not critical
   }
 
   await updateJobProgress(job, {
@@ -146,120 +268,107 @@ const uploadFromUrl = async (
       response.headers.get("content-disposition"),
     );
     const urlName = getFilenameFromUrl(url);
-    const resolvedName =
-      fileName?.trim() || headerName || urlName || "download";
-    const totalBytes = parseContentLength(
-      response.headers.get("content-length"),
-    );
+    let resolvedName = fileName?.trim() || headerName || urlName || "download";
 
-    await updateJobProgress(job, {
-      state: "uploading",
-      uploadedBytes: 0,
-      totalBytes,
-      fileName: resolvedName,
-    });
+    // Check if it's an M3U8 file
+    const isM3u8 = isM3u8File(resolvedName, contentType);
 
-    const storage = await getStorageStatus(storageOwnerUsername);
-    if (storage.blocked) {
-      throw new Error("Plan expired. Storage exceeds free limit.");
-    }
+    if (isM3u8) {
+      console.log(`[${job.id}] Detected M3U8 playlist, processing...`);
 
-    if (
-      storage.limitBytes > 0 &&
-      totalBytes !== null &&
-      storage.usedBytes + totalBytes > storage.limitBytes
-    ) {
-      throw new Error("Storage limit exceeded");
-    }
+      // Read M3U8 content
+      const m3u8Content = await response.text();
+      const parsed = parseM3u8Content(m3u8Content);
 
-    const bodyStream = Readable.fromWeb(response.body as any);
-    const { progress, getBytes, flush } = createProgressStream(
-      (uploadedBytes) => {
-        void updateJobProgress(job, {
+      if (!parsed.isValid || parsed.segments.length === 0) {
+        console.warn(
+          `[${job.id}] M3U8 parsing failed or no segments found, uploading as-is`,
+        );
+        // Fallback: upload m3u8 file as-is
+        const bodyStream = Readable.from([m3u8Content]);
+        return await uploadToGDrive(
+          job,
+          bodyStream,
+          resolvedName,
+          contentType,
+          m3u8Content.length,
+          storageOwnerUsername,
+          targetFolderId,
+        );
+      } else {
+        // Convert m3u8 to video
+        console.log(
+          `[${job.id}] M3U8 contains ${parsed.segments.length} segments, merging...`,
+        );
+
+        // Update progress to show conversion status
+        await updateJobProgress(job, {
           state: "uploading",
-          uploadedBytes,
-          totalBytes,
-          fileName: resolvedName,
+          uploadedBytes: 0,
+          totalBytes: null,
+          fileName: `${resolvedName.replace(/\.m3u8$/i, ".mp4")} (Converting...)`,
         });
-      },
-    );
-    const uploadStream = bodyStream.pipe(progress);
 
-    const uploaded = await driveServices.addFile(
-      {
-        name: resolvedName,
-        mimeType: contentType,
-        content: uploadStream,
-      },
-      targetFolderId,
-    );
+        try {
+          // Estimate total size
+          const estimatedSize = await estimateSegmentsSize(
+            url,
+            parsed.segments,
+          );
+          console.log(
+            `[${job.id}] Estimated M3U8 video size: ${Math.round(estimatedSize / 1024 / 1024)}MB`,
+          );
 
-    flush();
+          // Merge segments into video stream
+          const videoStream = await downloadAndMergeSegments(
+            url,
+            parsed.segments,
+          );
 
-    const sizeFromDrive = uploaded?.size ? Number(uploaded.size) : NaN;
-    const uploadedSize = Number.isFinite(sizeFromDrive)
-      ? sizeFromDrive
-      : (totalBytes ?? getBytes());
+          // Update filename to .mp4
+          resolvedName = resolvedName.replace(/\.m3u8$/i, ".mp4");
 
-    const finalStorage = await getStorageStatus(storageOwnerUsername);
-    if (finalStorage.blocked) {
-      if (uploaded?.id) {
-        await driveServices.deleteFile(uploaded.id);
+          return await uploadToGDrive(
+            job,
+            videoStream,
+            resolvedName,
+            "video/mp4",
+            estimatedSize || null,
+            storageOwnerUsername,
+            targetFolderId,
+          );
+        } catch (mergeError) {
+          console.error(`[${job.id}] M3U8 merge failed:`, mergeError);
+          throw new Error(
+            `Failed to convert M3U8 to video: ${
+              mergeError instanceof Error ? mergeError.message : "Unknown error"
+            }`,
+          );
+        }
       }
-      throw new Error("Plan expired. Storage exceeds free limit.");
-    }
+    } else {
+      // Regular file upload (not M3U8)
+      const totalBytes = parseContentLength(
+        response.headers.get("content-length"),
+      );
 
-    if (
-      finalStorage.limitBytes > 0 &&
-      uploadedSize > 0 &&
-      finalStorage.usedBytes + uploadedSize > finalStorage.limitBytes
-    ) {
-      if (uploaded?.id) {
-        await driveServices.deleteFile(uploaded.id);
-      }
-      throw new Error("Storage limit exceeded");
-    }
-
-    if (uploadedSize > 0) {
-      await userServices.incrementStorageUsage(
+      const bodyStream = Readable.fromWeb(response.body as any);
+      return await uploadToGDrive(
+        job,
+        bodyStream,
+        resolvedName,
+        contentType,
+        totalBytes,
         storageOwnerUsername,
-        uploadedSize,
+        targetFolderId,
       );
     }
-
-    const total = totalBytes ?? uploadedSize;
-    await updateJobProgress(job, {
-      state: "completed",
-      uploadedBytes: uploadedSize,
-      totalBytes: total,
-      fileName: resolvedName,
-      fileId: uploaded?.id,
-    });
-
-    // Invalidate folder cache so UI reflects the new file immediately
-    if (targetFolderId) {
-      try {
-        deleteCache(targetFolderId);
-      } catch (e) {
-        console.warn(
-          `[${job.id}] Failed to invalidate cache for folder`,
-          targetFolderId,
-          e,
-        );
-      }
-    }
-
-    return {
-      fileId: uploaded?.id,
-      uploadedBytes: uploadedSize,
-      totalBytes: total,
-      fileName: resolvedName,
-    };
   } catch (error) {
     const message =
       error instanceof Error
         ? error.message
         : "Failed to upload file from URL.";
+    console.error(`[${job.id}] Upload error: ${message}`);
     await updateJobProgress(job, { state: "error", error: message });
     throw error;
   }
