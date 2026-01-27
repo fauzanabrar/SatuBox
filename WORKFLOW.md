@@ -293,3 +293,16 @@ git checkout <lost-commit-hash>
 - **Test before pushing** - Catch bugs early
 - **Code review matters** - Catch edge cases and security issues
 - **Staging is important** - Find environment-specific bugs before production
+
+---
+
+## Ops Runbook: URL Upload Worker / M3U8 Conversion
+
+- **Systemd unit**: `satubox-worker.service`; restart after config changes: `sudo systemctl daemon-reload && sudo systemctl restart satubox-worker`.
+- **Env file**: `/etc/satubox-worker.env` (one `KEY=value` per line, no quotes/spaces, LF endings). Critical keys: `REDIS_URL`, optionally `FFMPEG_PATH=/usr/bin/ffmpeg` if using system ffmpeg. Ensure readable: `sudo chmod 644 /etc/satubox-worker.env && sudo chown root:root /etc/satubox-worker.env`.
+- **Unit wiring**: service should include `EnvironmentFile=/etc/satubox-worker.env`. If env won’t load, add override with `Environment=REDIS_URL=...` and restart.
+- **Verify env loaded**: `sudo systemctl show satubox-worker -p Environment | grep REDIS_URL`.
+- **Logs**: `sudo journalctl -u satubox-worker -f` (live) or `-n 100` (recent).
+- **Redis rate limits**: concurrency is 1 with a limiter to reduce Upstash requests; jobs still queue and drain sequentially.
+- **FFmpeg**: if bundled `ffmpeg-static` segfaults, install system ffmpeg (`sudo apt-get install -y ffmpeg`) and set `FFMPEG_PATH` in the env file.
+- **M3U8 in Drive**: place the `.m3u8` and all `.ts` segments in the same Drive folder; worker maps segments to Drive download URLs and merges via ffmpeg. External M3U8 URLs work directly.
