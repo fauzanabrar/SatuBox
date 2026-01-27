@@ -144,10 +144,30 @@ export async function downloadAndMergeSegments(
   onProgress?: (downloadedSegments: number, totalSegments: number) => void,
 ): Promise<Readable> {
   let ffmpeg: any;
+  let ffmpegPath: string;
+
   try {
     ffmpeg = require("fluent-ffmpeg");
+    // Try to use bundled ffmpeg-static
+    try {
+      ffmpegPath = require("ffmpeg-static");
+      ffmpeg.setFfmpegPath(ffmpegPath);
+      console.log(`[M3U8] Using bundled FFmpeg at: ${ffmpegPath}`);
+    } catch {
+      // Try @ffmpeg-installer/ffmpeg as fallback
+      try {
+        const ffmpegInstaller = require("@ffmpeg-installer/ffmpeg");
+        ffmpegPath = ffmpegInstaller.path;
+        ffmpeg.setFfmpegPath(ffmpegPath);
+        console.log(`[M3U8] Using FFmpeg installer at: ${ffmpegPath}`);
+      } catch {
+        console.log("[M3U8] Using system FFmpeg (if available)");
+      }
+    }
   } catch {
-    throw new Error("ffmpeg not installed. Please install ffmpeg-static.");
+    throw new Error(
+      "fluent-ffmpeg not installed. Please install fluent-ffmpeg.",
+    );
   }
 
   const tempDir = join(tmpdir(), `m3u8-${randomUUID()}`);
