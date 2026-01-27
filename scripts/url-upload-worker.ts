@@ -1,3 +1,8 @@
+// Load environment variables first
+import { config } from "dotenv";
+import { join } from "node:path";
+config({ path: join(process.cwd(), ".env.local") });
+
 import { Worker, type Job } from "bullmq";
 import { Readable, Transform } from "node:stream";
 import driveServices from "@/services/driveServices";
@@ -417,16 +422,27 @@ const worker = new Worker<UrlUploadJobData, UrlUploadProgress, string>(
   },
 );
 
+console.log(`✅ URL Upload Worker started`);
+console.log(`📦 Queue: ${URL_UPLOAD_QUEUE_NAME}`);
+console.log(`🔄 Concurrency: 1`);
+console.log(`⏳ Waiting for jobs...`);
+
 worker.on("completed", (job) => {
-  console.log(`URL upload completed: ${job.id}`);
+  console.log(`✅ URL upload completed: ${job.id}`);
 });
 
 worker.on("failed", (job, error) => {
-  console.error(`URL upload failed: ${job?.id}`, error);
+  console.error(`❌ URL upload failed: ${job?.id}`, error);
+});
+
+worker.on("error", (error) => {
+  console.error("❌ Worker error:", error);
 });
 
 const shutdown = async () => {
+  console.log("\n🛑 Shutting down worker...");
   await worker.close();
+  console.log("✅ Worker shut down gracefully");
   process.exit(0);
 };
 
