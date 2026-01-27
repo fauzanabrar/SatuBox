@@ -681,6 +681,11 @@ const worker = new Worker<UrlUploadJobData, UrlUploadProgress, string>(
   {
     connection: getRedisConnectionOptions(),
     concurrency: 1,
+    // Throttle Redis requests to avoid hitting provider rate limits
+    limiter: {
+      max: 5,
+      duration: 1000,
+    },
   },
 );
 
