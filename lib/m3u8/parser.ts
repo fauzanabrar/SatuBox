@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import { writeFile, mkdir, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -144,25 +144,46 @@ export async function downloadAndMergeSegments(
   onProgress?: (downloadedSegments: number, totalSegments: number) => void,
 ): Promise<Readable> {
   let ffmpeg: any;
-  let ffmpegPath: string;
+  let ffmpegPath: string | undefined;
 
   try {
     ffmpeg = require("fluent-ffmpeg");
-    // Try to use bundled ffmpeg-static
-    try {
-      ffmpegPath = require("ffmpeg-static");
-      ffmpeg.setFfmpegPath(ffmpegPath);
-      console.log(`[M3U8] Using bundled FFmpeg at: ${ffmpegPath}`);
-    } catch {
-      // Try @ffmpeg-installer/ffmpeg as fallback
-      try {
-        const ffmpegInstaller = require("@ffmpeg-installer/ffmpeg");
-        ffmpegPath = ffmpegInstaller.path;
-        ffmpeg.setFfmpegPath(ffmpegPath);
-        console.log(`[M3U8] Using FFmpeg installer at: ${ffmpegPath}`);
-      } catch {
-        console.log("[M3U8] Using system FFmpeg (if available)");
+    // Helper to safely set ffmpeg path only if it exists
+    const trySetPath = (path: string | undefined, label: string) => {
+      if (!path) return false;
+      if (!existsSync(path)) {
+        console.warn(`[M3U8] ${label} not found at ${path}`);
+        return false;
       }
+      ffmpeg.setFfmpegPath(path);
+      ffmpegPath = path;
+      console.log(`[M3U8] Using ${label} at: ${path}`);
+      return true;
+    };
+
+    // 1) Respect explicit env override
+    if (!trySetPath(process.env.FFMPEG_PATH, "FFMPEG_PATH")) {
+      // 2) Try bundled ffmpeg-static
+      try {
+        const bundled = require("ffmpeg-static");
+        trySetPath(bundled, "bundled FFmpeg (ffmpeg-static)");
+      } catch {}
+
+      // 3) Try @ffmpeg-installer/ffmpeg
+      if (!ffmpegPath) {
+        try {
+          const ffmpegInstaller = require("@ffmpeg-installer/ffmpeg");
+          trySetPath(ffmpegInstaller.path, "FFmpeg installer");
+        } catch {}
+      }
+    }
+
+    // 4) Final fallback: rely on system PATH
+    if (!ffmpegPath) {
+      console.warn(
+        "[M3U8] No bundled FFmpeg found. Falling back to system 'ffmpeg' in PATH. " +
+          "If this fails, install ffmpeg (apt install ffmpeg) or install ffmpeg-static and rerun pnpm install.",
+      );
     }
   } catch {
     throw new Error(
