@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getUserSession } from "@/lib/next-auth/user-session";
 import { unauthorizedResponse, errorResponse } from "./response-helpers";
+import {
+  getApiKeyByHash,
+  updateApiKeyLastUsed,
+} from "@/lib/supabase/db/api-keys";
+import userServices from "@/services/userServices";
 import type { UserSession } from "@/types/api/auth";
 
 /**
@@ -71,6 +76,70 @@ export function withAdminRole<T = any>(
 }
 
 /**
+ * API key authentication middleware
+ * Extracts API key from Authorization: Bearer <key> or X-API-Key header
+ * and resolves to user session
+ */
+export function withApiKey<T = any>(
+  handler: InternalHandler<T>,
+): InternalHandler<T> {
+  return async (request: NextRequest, context: MiddlewareContext = {}) => {
+    // Extract API key from headers
+    const authHeader = request.headers.get("authorization") || "";
+    const xApiKey = request.headers.get("x-api-key");
+
+    let apiKey: string | null = null;
+
+    if (authHeader.startsWith("Bearer ")) {
+      apiKey = authHeader.slice(7);
+    } else if (xApiKey) {
+      apiKey = xApiKey;
+    }
+
+    if (!apiKey) {
+      return unauthorizedResponse("Missing API key");
+    }
+
+    try {
+      // Hash API key
+      const crypto = require("crypto");
+      const keyHash = crypto.createHash("sha256").update(apiKey).digest("hex");
+
+      // Look up in database
+      const storedKey = await getApiKeyByHash(keyHash);
+      if (!storedKey) {
+        return unauthorizedResponse("Invalid API key");
+      }
+
+      // Get user details
+      const user = await userServices.getUser(storedKey.user_id);
+      if (!user) {
+        return unauthorizedResponse("User not found");
+      }
+
+      // Update last used timestamp (fire and forget)
+      updateApiKeyLastUsed(keyHash).catch((err) =>
+        console.warn("Failed to update API key last used:", err),
+      );
+
+      // Create session context
+      context.session = {
+        username: user.username,
+        email: user.email || "",
+        role: user.role,
+        plan_id: user.plan_id,
+        // Add other user fields as needed
+      } as UserSession;
+
+      return handler(request, context);
+    } catch (error) {
+      console.error("API key authentication error:", error);
+      return errorResponse(error, 401, "Authentication failed");
+    }
+  };
+}
+
+/**
  * Error handling middleware
  * Wraps handler in try-catch and returns standardized error response
  */
@@ -129,6 +198,28 @@ export function adminRoute<T = any>(
   const wrappedHandler = composeMiddleware(
     withErrorHandler,
     withAdminRole,
+  )(handler);
+
+  return async (
+    request: NextRequest,
+    context: { params: Promise<any> },
+  ): Promise<NextResponse<T>> => {
+    const middlewareContext: MiddlewareContext = {
+      params: await context.params,
+    };
+    return wrappedHandler(request, middlewareContext);
+  };
+}
+
+/**
+ * Create an API key protected route
+ */
+export function apiRoute<T = any>(
+  handler: InternalHandler<T>,
+): NextRouteHandler<T> {
+  const wrappedHandler = composeMiddleware(
+    withErrorHandler,
+    withApiKey,
   )(handler);
 
   return async (

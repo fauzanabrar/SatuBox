@@ -181,3 +181,20 @@ CREATE TABLE IF NOT EXISTS hidden_files (
 
 CREATE INDEX idx_hidden_files_username ON hidden_files(username);
 CREATE INDEX idx_hidden_files_file_id ON hidden_files(file_id);
+
+-- API Keys table (for programmatic access)
+CREATE TABLE IF NOT EXISTS api_keys (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key_hash VARCHAR(64) NOT NULL UNIQUE,
+  name VARCHAR(255) NOT NULL,
+  scope TEXT DEFAULT 'upload:all',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  last_used_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ,
+  description TEXT
+);
+
+CREATE INDEX idx_api_keys_user_id ON api_keys(user_id);
+CREATE INDEX idx_api_keys_key_hash ON api_keys(key_hash);
+CREATE INDEX idx_api_keys_revoked ON api_keys(revoked_at);
