@@ -1,9 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 
-type SystemSettingKey = 
-  | 'google_oauth_refresh_token'
-  | 'google_oauth_client_id'
-  | 'google_oauth_client_secret';
+type SystemSettingKey =
+  | "google_oauth_refresh_token"
+  | "google_oauth_client_id"
+  | "google_oauth_client_secret";
 
 export type SystemSettingData = {
   key: string;
@@ -15,7 +15,9 @@ export type SystemSettingData = {
 // Create a server-side Supabase client
 const getSupabaseClient = () => {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
     throw new Error("Missing Supabase configuration");
@@ -30,7 +32,7 @@ const CACHE_TTL = 60 * 1000; // 1 minute
 
 export const getSystemSetting = async (
   key: SystemSettingKey,
-  fallbackEnv?: string
+  fallbackEnv?: string,
 ): Promise<string | null> => {
   // Check cache first
   const cached = settingsCache.get(key);
@@ -38,36 +40,64 @@ export const getSystemSetting = async (
     return cached.value || null;
   }
 
-  const supabase = getSupabaseClient();
+  try {
+    const supabase = getSupabaseClient();
 
-  const { data, error } = await supabase
-    .from("system_settings")
-    .select("value")
-    .eq("key", key)
-    .single();
+    const { data, error } = await supabase
+      .from("system_settings")
+      .select("value")
+      .eq("key", key)
+      .single();
 
-  if (error) {
-    console.warn(`Failed to get system setting ${key}:`, error);
-    // Fallback to env variable if database fails
-    return fallbackEnv ? process.env[fallbackEnv]?.trim() || null : null;
+    if (error) {
+      console.debug(
+        `Failed to get system setting ${key} from DB:`,
+        error.message,
+      );
+      // Fallback to env variable if database fails
+      const envValue = fallbackEnv
+        ? process.env[fallbackEnv]?.trim() || null
+        : null;
+      if (envValue) {
+        settingsCache.set(key, { value: envValue, cachedAt: Date.now() });
+      }
+      return envValue;
+    }
+
+    const value = data?.value?.trim() || "";
+
+    // Cache the result
+    settingsCache.set(key, { value, cachedAt: Date.now() });
+
+    // If empty in DB, try env variable as fallback
+    if (!value && fallbackEnv) {
+      const envValue = process.env[fallbackEnv]?.trim() || null;
+      if (envValue) {
+        settingsCache.set(key, { value: envValue, cachedAt: Date.now() });
+      }
+      return envValue;
+    }
+
+    return value || null;
+  } catch (error) {
+    console.debug(
+      `Exception reading system setting ${key}:`,
+      error instanceof Error ? error.message : error,
+    );
+    // On exception, try env variable
+    const envValue = fallbackEnv
+      ? process.env[fallbackEnv]?.trim() || null
+      : null;
+    if (envValue) {
+      settingsCache.set(key, { value: envValue, cachedAt: Date.now() });
+    }
+    return envValue;
   }
-
-  const value = data?.value?.trim() || "";
-  
-  // Cache the result
-  settingsCache.set(key, { value, cachedAt: Date.now() });
-
-  // If empty in DB, try env variable as fallback
-  if (!value && fallbackEnv) {
-    return process.env[fallbackEnv]?.trim() || null;
-  }
-
-  return value || null;
 };
 
 export const updateSystemSetting = async (
   key: SystemSettingKey,
-  value: string
+  value: string,
 ): Promise<void> => {
   const supabase = getSupabaseClient();
 
@@ -88,7 +118,9 @@ export const updateSystemSetting = async (
   settingsCache.delete(key);
 };
 
-export const getAllSystemSettings = async (): Promise<Record<string, SystemSettingData>> => {
+export const getAllSystemSettings = async (): Promise<
+  Record<string, SystemSettingData>
+> => {
   const supabase = getSupabaseClient();
 
   const { data, error } = await supabase

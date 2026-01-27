@@ -43,29 +43,49 @@ type OAuthEnvConfig = {
 };
 
 const getOAuthConfig = async (): Promise<OAuthEnvConfig | null> => {
-  // Try database first, fallback to env variables
-  const clientId = await getSystemSetting("google_oauth_client_id", "GOOGLE_OAUTH_CLIENT_ID");
-  const clientSecret = await getSystemSetting("google_oauth_client_secret", "GOOGLE_OAUTH_CLIENT_SECRET");
-  const refreshToken = await getSystemSetting("google_oauth_refresh_token", "GOOGLE_OAUTH_REFRESH_TOKEN");
+  try {
+    // Try database first, fallback to env variables
+    const clientId = await getSystemSetting(
+      "google_oauth_client_id",
+      "GOOGLE_OAUTH_CLIENT_ID",
+    );
+    const clientSecret = await getSystemSetting(
+      "google_oauth_client_secret",
+      "GOOGLE_OAUTH_CLIENT_SECRET",
+    );
+    const refreshToken = await getSystemSetting(
+      "google_oauth_refresh_token",
+      "GOOGLE_OAUTH_REFRESH_TOKEN",
+    );
 
-  // If none are set, OAuth is not configured
-  if (!clientId && !clientSecret && !refreshToken) {
-    return null;
-  }
+    // If none are set, OAuth is not configured
+    if (!clientId && !clientSecret && !refreshToken) {
+      return null;
+    }
 
-  // If any are set, all must be set
-  if (!clientId || !clientSecret || !refreshToken) {
+    // If any are set, all must be set
+    if (!clientId || !clientSecret || !refreshToken) {
+      const missing = [];
+      if (!clientId) missing.push("client_id");
+      if (!clientSecret) missing.push("client_secret");
+      if (!refreshToken) missing.push("refresh_token");
+
+      console.warn(
+        `Incomplete OAuth configuration: missing ${missing.join(", ")}. ` +
+          `Falling back to service account authentication. ` +
+          `Please set GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, and GOOGLE_OAUTH_REFRESH_TOKEN in Vercel environment.`,
+      );
+      return null;
+    }
+
+    return { clientId, clientSecret, refreshToken };
+  } catch (error) {
     console.warn(
-      "Incomplete OAuth configuration: " +
-      (clientId ? "" : "missing client_id ") +
-      (clientSecret ? "" : "missing client_secret ") +
-      (refreshToken ? "" : "missing refresh_token") +
-      ". Falling back to service account authentication."
+      "Failed to load OAuth config:",
+      error instanceof Error ? error.message : error,
     );
     return null;
   }
-
-  return { clientId, clientSecret, refreshToken };
 };
 
 const createOAuthClient = (config: OAuthEnvConfig) => {
@@ -106,7 +126,9 @@ const getDriveAuthClient = async (): Promise<OAuth2Client> => {
   const privateKey = credentials.private_key;
 
   if (!clientEmail || !privateKey) {
-    throw new Error("GOOGLE_SERVICE_ACCOUNT is missing client_email or private_key");
+    throw new Error(
+      "GOOGLE_SERVICE_ACCOUNT is missing client_email or private_key",
+    );
   }
 
   const client = new JWT({
@@ -347,7 +369,7 @@ async function deleteFileOrFolder(id: string, parents: string[]) {
     return file;
   } catch (error: any) {
     console.log("Direct delete failed, trying trash:", error?.message);
-    
+
     // If direct delete fails due to permissions, try moving to trash
     try {
       const file = await driveClient.files.update({
@@ -356,27 +378,30 @@ async function deleteFileOrFolder(id: string, parents: string[]) {
           trashed: true,
         },
       });
-      
+
       deleteCaches(parents);
       return file;
     } catch (trashError: any) {
-      console.log("Trash failed, trying to remove from parent:", trashError?.message);
-      
+      console.log(
+        "Trash failed, trying to remove from parent:",
+        trashError?.message,
+      );
+
       // If trash also fails, try removing from parent folder
       try {
         if (parents && parents.length > 0) {
           const file = await driveClient.files.update({
             fileId: id,
-            removeParents: parents.join(','),
+            removeParents: parents.join(","),
           });
-          
+
           deleteCaches(parents);
           return file;
         }
       } catch (removeError: any) {
         console.error("All delete strategies failed:", removeError?.message);
       }
-      
+
       // If all strategies fail, throw the original error
       throw error;
     }
