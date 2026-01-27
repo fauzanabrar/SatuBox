@@ -384,10 +384,25 @@ const uploadFromUrl = async (
                 `[${job.id}] All ${parsed.segments.length} segments found in Drive, converting...`,
               );
 
+              // Get an access token to build authenticated download URLs
+              const tokenResp = await (
+                driveClient as any
+              )._options?.auth?.getAccessToken?.();
+              const accessToken =
+                typeof tokenResp === "string"
+                  ? tokenResp
+                  : (tokenResp?.token ?? tokenResp?.access_token);
+
+              if (!accessToken) {
+                throw new Error(
+                  "Failed to obtain Drive access token for segment downloads.",
+                );
+              }
+
               // Create modified segments with Drive URLs
               const driveSegments = parsed.segments.map((seg, idx) => ({
                 ...seg,
-                uri: driveSegmentUrls[idx],
+                uri: `${driveSegmentUrls[idx]}&access_token=${accessToken}`,
               }));
 
               // Update progress
@@ -398,15 +413,15 @@ const uploadFromUrl = async (
                 fileName: `${resolvedName.replace(/\.m3u8$/i, ".mp4")} (Converting...)`,
               });
 
-              // Estimate size (use a dummy URL since we're using Drive URLs)
+              // Estimate size using duration heuristic since HEAD requests need auth
               const estimatedSize = parsed.duration * 500000; // Rough estimate: 500KB per second
               console.log(
                 `[${job.id}] Estimated video size: ${Math.round(estimatedSize / 1024 / 1024)}MB`,
               );
 
-              // Merge segments - use first segment URL as base (doesn't matter since URLs are absolute)
+              // Merge segments - use first segment URL as base (Drive signed URL)
               const videoStream = await downloadAndMergeSegments(
-                driveSegmentUrls[0],
+                driveSegments[0].uri,
                 driveSegments,
               );
 
