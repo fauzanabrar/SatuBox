@@ -14,15 +14,11 @@ import {
   unauthorizedResponse,
   errorResponse,
 } from "@/lib/api/response-helpers";
-import { validateRequired, validateNumberRange } from "@/lib/api/validation";
 import {
   getUrlUploadQueue,
   type UrlUploadJobData,
 } from "@/lib/queue/url-upload";
-import {
-  createUploadProgress,
-  type UploadProgressCreate,
-} from "@/lib/supabase/db/upload-progress";
+import { createUploadProgress } from "@/lib/supabase/db/upload-progress";
 import { randomUUID } from "node:crypto";
 import type { MiddlewareContext } from "@/lib/api/middleware";
 
@@ -54,15 +50,15 @@ async function handlePost(request: NextRequest, context: MiddlewareContext) {
     const { url, fileName, folderId } = body;
 
     // Validate inputs
-    if (!validateRequired(url)) {
+    if (!url || typeof url !== "string" || url.trim() === "") {
       return badRequestResponse("url is required");
     }
 
-    if (!validateRequired(folderId)) {
+    if (!folderId || typeof folderId !== "string" || folderId.trim() === "") {
       return badRequestResponse("folderId is required");
     }
 
-    if (!validateNumberRange(url.length, 1, MAX_URL_LENGTH)) {
+    if (url.length < 1 || url.length > MAX_URL_LENGTH) {
       return badRequestResponse(
         `URL must not exceed ${MAX_URL_LENGTH} characters`,
       );
@@ -99,17 +95,7 @@ async function handlePost(request: NextRequest, context: MiddlewareContext) {
     });
 
     // Create progress record
-    const progressData: UploadProgressCreate = {
-      upload_id: uploadId,
-      state: "queued",
-      uploaded_bytes: 0,
-      total_bytes: null,
-      file_name: fileName || null,
-      file_id: null,
-      error: null,
-    };
-
-    await createUploadProgress(progressData);
+    await createUploadProgress(uploadId, "queued");
 
     return successResponse(
       {

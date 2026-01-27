@@ -11,6 +11,7 @@ import FormChangeEmail from "./form-change-email";
 import FormChangePassword from "./form-change-password";
 import FormEditUser from "./form-edit-user";
 import FolderShare from "./folder-share";
+import ApiKeys from "./api-keys";
 import ThemeToggle from "@/components/theme-toggle";
 import { policyLinks, siteConfig } from "@/lib/config/site";
 
@@ -42,6 +43,19 @@ export default async function SettingsPage() {
         <FolderShare />
         <div className="mt-8 max-w-xl rounded-2xl border bg-background p-4">
           <Accordion type="single" collapsible defaultValue="password">
+            <AccordionItem value="api-keys" className={accordionItemClassName}>
+              <AccordionTrigger className={accordionTriggerClassName}>
+                <div className="flex flex-col text-left">
+                  <span>API Keys</span>
+                  <span className="text-xs text-muted-foreground">
+                    Create, view, and delete your API keys.
+                  </span>
+                </div>
+              </AccordionTrigger>
+              <AccordionContent className="px-4">
+                <ApiKeys />
+              </AccordionContent>
+            </AccordionItem>
             <AccordionItem value="password" className={accordionItemClassName}>
               <AccordionTrigger className={accordionTriggerClassName}>
                 <div className="flex flex-col text-left">
@@ -131,7 +145,11 @@ export default async function SettingsPage() {
           </div>
           <div className="mt-4 grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">
             {policyLinks.map((link) => (
-              <Link key={link.href} className="hover:text-foreground" href={link.href}>
+              <Link
+                key={link.href}
+                className="hover:text-foreground"
+                href={link.href}
+              >
                 {link.label}
               </Link>
             ))}

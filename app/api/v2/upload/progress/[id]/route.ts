@@ -14,10 +14,7 @@ import {
   unauthorizedResponse,
   errorResponse,
 } from "@/lib/api/response-helpers";
-import {
-  getUploadProgress,
-  type UploadProgress,
-} from "@/lib/supabase/db/upload-progress";
+import { getUploadProgress } from "@/lib/supabase/db/upload-progress";
 import type { MiddlewareContext } from "@/lib/api/middleware";
 
 export const runtime = "nodejs";
@@ -41,7 +38,7 @@ async function handleGet(request: NextRequest, context: MiddlewareContext) {
     const params = context.params as RouteParams | undefined;
     const uploadId = params?.id?.[0];
 
-    if (!uploadId) {
+    if (!uploadId || typeof uploadId !== "string" || uploadId.trim() === "") {
       return badRequestResponse("Upload ID is required");
     }
 
@@ -52,10 +49,12 @@ async function handleGet(request: NextRequest, context: MiddlewareContext) {
       return notFoundResponse("Upload not found");
     }
 
-    // Calculate percentage
+    // Calculate percentage safely
+    const uploaded = Number(progress.uploaded_bytes ?? 0);
+    const total = Number(progress.total_bytes ?? 0);
     const percentage =
-      progress.total_bytes && progress.total_bytes > 0
-        ? Math.round((progress.uploaded_bytes / progress.total_bytes) * 100)
+      total > 0
+        ? Math.round((uploaded / total) * 100)
         : progress.state === "completed"
           ? 100
           : 0;

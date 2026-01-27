@@ -14,13 +14,12 @@ import {
   unauthorizedResponse,
   errorResponse,
 } from "@/lib/api/response-helpers";
-import { validateRequired, validateNumberRange } from "@/lib/api/validation";
 import driveServices from "@/services/driveServices";
 import userServices from "@/services/userServices";
 import { deleteCache } from "@/lib/node-cache";
 import { randomUUID } from "node:crypto";
 import Busboy from "busboy";
-import { Transform } from "node:stream";
+import { Transform, Readable } from "node:stream";
 import type { MiddlewareContext } from "@/lib/api/middleware";
 
 export const runtime = "nodejs";
@@ -46,7 +45,7 @@ async function handleFileUpload(
   request: NextRequest,
   targetFolderId: string,
   username: string,
-) {
+): Promise<{ id: string; size: number; name: string }[]> {
   const contentType = request.headers.get("content-type") ?? "";
 
   if (!contentType.includes("multipart/form-data")) {
@@ -102,13 +101,17 @@ async function handleFileUpload(
 
             // Check storage limits
             const currentUser = await userServices.getByUsername(username);
-            if (
-              currentUser.storage_used_bytes + sizeFromDrive >
-              currentUser.storage_limit_bytes
-            ) {
+            if (!currentUser) {
+              throw new Error("User not found");
+            }
+            const usedBytes = currentUser.storage_used_bytes || 0;
+            const limitBytes = currentUser.storage_limit_bytes || 0;
+            if (usedBytes + sizeFromDrive > limitBytes) {
               // Clean up uploaded file
               try {
-                await driveServices.deleteFileOrFolder(uploaded.id);
+                if (uploaded.id) {
+                  await driveServices.deleteFile(uploaded.id);
+                }
               } catch (e) {
                 console.warn("Failed to cleanup oversized file:", e);
               }
@@ -116,8 +119,12 @@ async function handleFileUpload(
             }
 
             // Increment storage
-            await userServices.incrementStorageUsed(username, sizeFromDrive);
+            await userServices.incrementStorageUsage(username, sizeFromDrive);
             deleteCache(targetFolderId);
+
+            if (!uploaded.id) {
+              throw new Error("Upload succeeded but no file ID returned");
+            }
 
             return {
               id: uploaded.id,
@@ -152,7 +159,12 @@ async function handleFileUpload(
       }
     });
 
-    request.body.pipe(busboy);
+    if (!request.body) {
+      throw new Error("Request body is null");
+    }
+
+    const bodyStream = Readable.fromWeb(request.body as any);
+    bodyStream.pipe(busboy);
   });
 }
 
@@ -166,30 +178,24 @@ async function handleResumableSession(
   const body = await request.json();
   const { fileName, mimeType, totalBytes } = body;
 
-  if (!validateRequired(fileName)) {
+  if (!fileName || typeof fileName !== "string" || fileName.trim() === "") {
     throw new Error("fileName is required");
   }
 
-  if (!validateRequired(mimeType)) {
+  if (!mimeType || typeof mimeType !== "string" || mimeType.trim() === "") {
     throw new Error("mimeType is required");
   }
 
-  if (!validateNumberRange(totalBytes, 1, MAX_FILE_SIZE)) {
+  if (
+    typeof totalBytes !== "number" ||
+    totalBytes < 1 ||
+    totalBytes > MAX_FILE_SIZE
+  ) {
     throw new Error(`totalBytes must be between 1 and ${MAX_FILE_SIZE} bytes`);
   }
 
-  // Create resumable session with Google Drive
-  const uploadUrl = await driveServices.createResumableSession(
-    fileName,
-    mimeType,
-    totalBytes,
-    targetFolderId,
-  );
-
-  return {
-    uploadUrl,
-    uploadId: randomUUID(),
-  };
+  // TODO: Implement resumable session creation with Google Drive
+  throw new Error("Resumable upload not yet implemented");
 }
 
 /**
@@ -204,12 +210,12 @@ async function handlePost(request: NextRequest, context: MiddlewareContext) {
     const folderId = searchParams.get("folderId");
     const isResumable = searchParams.get("resumable") === "true";
 
-    if (!validateRequired(folderId)) {
+    if (!folderId || typeof folderId !== "string" || folderId.trim() === "") {
       return badRequestResponse("folderId query parameter is required");
     }
 
     // Verify user can access folder
-    const ancestors = await driveServices.reversedParentsFolder(folderId);
+    const ancestors = await driveServices.parentsFolder(folderId);
     const canAccess = ancestors.some(
       (a) => a.id === (process.env.SHARED_FOLDER_ID_DRIVE || user.username),
     );

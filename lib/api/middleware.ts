@@ -6,6 +6,7 @@ import {
   updateApiKeyLastUsed,
 } from "@/lib/supabase/db/api-keys";
 import userServices from "@/services/userServices";
+import { getUsersWithId } from "@/lib/supabase/db/users";
 import type { UserSession } from "@/types/api/auth";
 
 /**
@@ -111,8 +112,9 @@ export function withApiKey<T = any>(
         return unauthorizedResponse("Invalid API key");
       }
 
-      // Get user details
-      const user = await userServices.getUser(storedKey.user_id);
+      // Get user details by ID
+      const users = await getUsersWithId();
+      const user = users.find((u) => u.id === storedKey.user_id);
       if (!user) {
         return unauthorizedResponse("User not found");
       }
@@ -124,11 +126,11 @@ export function withApiKey<T = any>(
 
       // Create session context
       context.session = {
+        id: user.id || "",
+        name: user.name,
         username: user.username,
-        email: user.email || "",
+        image: "",
         role: user.role,
-        plan_id: user.plan_id,
-        // Add other user fields as needed
       } as UserSession;
 
       return handler(request, context);

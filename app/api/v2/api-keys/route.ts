@@ -14,7 +14,6 @@ import {
   unauthorizedResponse,
   errorResponse,
 } from "@/lib/api/response-helpers";
-import { validateRequired } from "@/lib/api/validation";
 import {
   createApiKey,
   listApiKeys,
@@ -37,13 +36,13 @@ async function handlePost(request: NextRequest, context: MiddlewareContext) {
     const body = await request.json();
     const { name, description } = body;
 
-    if (!validateRequired(name)) {
+    if (!name || typeof name !== "string" || name.trim() === "") {
       return badRequestResponse("Key name is required");
     }
 
     // Get user ID from database
     const dbUser = await getUserByUsernameWithId(user.username);
-    if (!dbUser) {
+    if (!dbUser || !dbUser.id) {
       return unauthorizedResponse("User not found");
     }
 
@@ -79,7 +78,7 @@ async function handleGet(request: NextRequest, context: MiddlewareContext) {
   try {
     // Get user ID from database
     const dbUser = await getUserByUsernameWithId(user.username);
-    if (!dbUser) {
+    if (!dbUser || !dbUser.id) {
       return unauthorizedResponse("User not found");
     }
 
@@ -102,7 +101,7 @@ async function handleDelete(request: NextRequest, context: MiddlewareContext) {
     const { searchParams } = new URL(request.url);
     const keyId = searchParams.get("id");
 
-    if (!validateRequired(keyId)) {
+    if (!keyId || typeof keyId !== "string" || keyId.trim() === "") {
       return badRequestResponse("API key ID is required");
     }
 
