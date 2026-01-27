@@ -8,6 +8,7 @@ import { Readable, Transform } from "node:stream";
 import driveServices from "@/services/driveServices";
 import userServices from "@/services/userServices";
 import { getRedisConnectionOptions } from "@/lib/queue/redis";
+import { getDriveClient } from "@/lib/gdrive";
 import {
   URL_UPLOAD_QUEUE_NAME,
   type UrlUploadJobData,
@@ -256,6 +257,245 @@ const uploadFromUrl = async (
   });
 
   try {
+    // Check if URL is our own Drive download API
+    const driveDownloadMatch = url.match(
+      /\/api\/v2\/drive\/download\/([^/?]+)/,
+    );
+
+    if (driveDownloadMatch) {
+      const fileId = driveDownloadMatch[1];
+      console.log(
+        `[${job.id}] Detected internal Drive download URL, using Drive API directly for file: ${fileId}`,
+      );
+
+      // Download directly from Drive using the Drive client
+      const driveClient = await getDriveClient();
+
+      // Get file metadata
+      const metadata = await driveClient.files.get({
+        fileId: fileId,
+        fields: "id, name, mimeType, size",
+      });
+
+      const contentType = metadata.data.mimeType || "application/octet-stream";
+      const resolvedName = fileName?.trim() || metadata.data.name || "download";
+      const isM3u8 = isM3u8File(resolvedName, contentType);
+
+      if (isM3u8) {
+        console.log(
+          `[${job.id}] M3U8 file detected in Drive, downloading content...`,
+        );
+
+        // Download the M3U8 content
+        const mediaResponse = await driveClient.files.get(
+          { fileId: fileId, alt: "media" },
+          { responseType: "text" },
+        );
+
+        const m3u8Content =
+          typeof mediaResponse.data === "string"
+            ? mediaResponse.data
+            : JSON.stringify(mediaResponse.data);
+
+        console.log(
+          `[${job.id}] M3U8 content preview:`,
+          m3u8Content.substring(0, 500),
+        );
+
+        const parsed = parseM3u8Content(m3u8Content);
+        console.log(
+          `[${job.id}] M3U8 parsed - isValid: ${parsed.isValid}, segments: ${parsed.segments.length}`,
+        );
+
+        if (!parsed.isValid || parsed.segments.length === 0) {
+          throw new Error(
+            "M3U8 file in Drive has no valid segments or original URL context is lost. Please upload from the original M3U8 URL instead.",
+          );
+        }
+
+        // Try to convert (segments need to have absolute URLs)
+        const hasAbsoluteUrls = parsed.segments.some(
+          (seg) =>
+            seg.uri.startsWith("http://") || seg.uri.startsWith("https://"),
+        );
+
+        if (!hasAbsoluteUrls) {
+          console.log(
+            `[${job.id}] Segments have relative URLs, checking if they exist in Drive...`,
+          );
+
+          // Get the parent folder of the M3U8 file
+          const fileMetadata = await driveClient.files.get({
+            fileId: fileId,
+            fields: "parents",
+          });
+
+          const parentFolderId = fileMetadata.data.parents?.[0];
+
+          if (parentFolderId) {
+            console.log(
+              `[${job.id}] Checking folder ${parentFolderId} for segment files...`,
+            );
+
+            // List files in the same folder
+            const folderFiles = await driveClient.files.list({
+              q: `'${parentFolderId}' in parents and trashed=false`,
+              fields: "files(id, name)",
+            });
+
+            const filesInFolder = folderFiles.data.files || [];
+            console.log(
+              `[${job.id}] Found ${filesInFolder.length} files in folder`,
+            );
+
+            // Map segment names to Drive file IDs
+            const segmentMap = new Map<string, string>();
+            for (const file of filesInFolder) {
+              if (file.name && file.id) {
+                segmentMap.set(file.name.toLowerCase(), file.id);
+              }
+            }
+
+            // Check if all segments exist in Drive
+            let allSegmentsFound = true;
+            const driveSegmentUrls: string[] = [];
+
+            for (const segment of parsed.segments) {
+              const segmentName = segment.uri.split("/").pop()?.toLowerCase();
+              if (segmentName && segmentMap.has(segmentName)) {
+                const segmentFileId = segmentMap.get(segmentName)!;
+                // Use Drive API direct download URL (doesn't require auth from worker)
+                const driveUrl = `https://www.googleapis.com/drive/v3/files/${segmentFileId}?alt=media`;
+                driveSegmentUrls.push(driveUrl);
+                console.log(
+                  `[${job.id}] Mapped ${segmentName} to Drive file ${segmentFileId}`,
+                );
+              } else {
+                console.warn(
+                  `[${job.id}] Segment not found in Drive: ${segment.uri}`,
+                );
+                allSegmentsFound = false;
+                break;
+              }
+            }
+
+            if (allSegmentsFound) {
+              console.log(
+                `[${job.id}] All ${parsed.segments.length} segments found in Drive, converting...`,
+              );
+
+              // Create modified segments with Drive URLs
+              const driveSegments = parsed.segments.map((seg, idx) => ({
+                ...seg,
+                uri: driveSegmentUrls[idx],
+              }));
+
+              // Update progress
+              await updateJobProgress(job, {
+                state: "uploading",
+                uploadedBytes: 0,
+                totalBytes: null,
+                fileName: `${resolvedName.replace(/\.m3u8$/i, ".mp4")} (Converting...)`,
+              });
+
+              // Estimate size (use a dummy URL since we're using Drive URLs)
+              const estimatedSize = parsed.duration * 500000; // Rough estimate: 500KB per second
+              console.log(
+                `[${job.id}] Estimated video size: ${Math.round(estimatedSize / 1024 / 1024)}MB`,
+              );
+
+              // Merge segments - use first segment URL as base (doesn't matter since URLs are absolute)
+              const videoStream = await downloadAndMergeSegments(
+                driveSegmentUrls[0],
+                driveSegments,
+              );
+
+              const mp4Name = resolvedName.replace(/\.m3u8$/i, ".mp4");
+
+              return await uploadToGDrive(
+                job,
+                videoStream,
+                mp4Name,
+                "video/mp4",
+                estimatedSize || null,
+                storageOwnerUsername,
+                targetFolderId,
+              );
+            }
+          }
+
+          throw new Error(
+            `M3U8 file has relative segment URLs but segments were not found in Drive. ` +
+              `Please ensure all .ts segment files are in the same folder, or upload from the original M3U8 URL.`,
+          );
+        }
+
+        console.log(
+          `[${job.id}] M3U8 contains ${parsed.segments.length} segments with absolute URLs, converting...`,
+        );
+
+        // Update progress
+        await updateJobProgress(job, {
+          state: "uploading",
+          uploadedBytes: 0,
+          totalBytes: null,
+          fileName: `${resolvedName.replace(/\.m3u8$/i, ".mp4")} (Converting...)`,
+        });
+
+        // Validate and merge segments
+        const validation = await validateSegmentUrls(url, parsed.segments);
+        console.log(
+          `[${job.id}] Segment validation: ${validation.valid} valid, ${validation.invalid} invalid`,
+        );
+
+        const estimatedSize = await estimateSegmentsSize(url, parsed.segments);
+        console.log(
+          `[${job.id}] Estimated video size: ${Math.round(estimatedSize / 1024 / 1024)}MB`,
+        );
+
+        const videoStream = await downloadAndMergeSegments(
+          url,
+          parsed.segments,
+        );
+        const mp4Name = resolvedName.replace(/\.m3u8$/i, ".mp4");
+
+        return await uploadToGDrive(
+          job,
+          videoStream,
+          mp4Name,
+          "video/mp4",
+          estimatedSize || null,
+          storageOwnerUsername,
+          targetFolderId,
+        );
+      } else {
+        // Not M3U8, just copy the file
+        console.log(
+          `[${job.id}] Non-M3U8 file in Drive, downloading and re-uploading...`,
+        );
+
+        const mediaResponse = await driveClient.files.get(
+          { fileId: fileId, alt: "media" },
+          { responseType: "stream" },
+        );
+
+        const fileSize = metadata.data.size
+          ? parseInt(metadata.data.size)
+          : null;
+
+        return await uploadToGDrive(
+          job,
+          mediaResponse.data as any,
+          resolvedName,
+          contentType,
+          fileSize,
+          storageOwnerUsername,
+          targetFolderId,
+        );
+      }
+    }
+
+    // Regular external URL handling
     const response = await fetch(url);
 
     if (!response.ok) {
@@ -300,12 +540,34 @@ const uploadFromUrl = async (
         throw new Error("M3U8 file is empty");
       }
 
+      console.log(
+        `[${job.id}] M3U8 content preview:`,
+        m3u8Content.substring(0, 500),
+      );
+
       const parsed = parseM3u8Content(m3u8Content);
+
+      console.log(
+        `[${job.id}] M3U8 parsed - isValid: ${parsed.isValid}, segments: ${parsed.segments.length}`,
+      );
+
+      // Check if segments have absolute URLs or need base URL resolution
+      const hasAbsoluteUrls =
+        parsed.segments.length > 0 &&
+        parsed.segments.some(
+          (seg) =>
+            seg.uri.startsWith("http://") || seg.uri.startsWith("https://"),
+        );
+
+      console.log(
+        `[${job.id}] M3U8 segments have absolute URLs: ${hasAbsoluteUrls}`,
+      );
 
       if (!parsed.isValid || parsed.segments.length === 0) {
         console.warn(
           `[${job.id}] M3U8 parsing failed or no segments found, uploading as-is`,
         );
+        console.warn(`[${job.id}] Full M3U8 content:`, m3u8Content);
         // Fallback: upload m3u8 file as-is
         const bodyStream = Readable.from([m3u8Content]);
         return await uploadToGDrive(
