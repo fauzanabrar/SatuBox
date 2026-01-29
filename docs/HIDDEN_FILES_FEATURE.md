@@ -1,17 +1,22 @@
 # Hidden Files Feature (Soft Delete)
 
 ## Overview
+
 This feature implements a "soft delete" mechanism for files that cannot be deleted from Google Drive due to permission restrictions.
 
 ## Problem
+
 Some files in Google Drive cannot be deleted because:
+
 - They were created with different Google account credentials
 - The service account/OAuth token doesn't have write permissions
 - Permission settings were changed after file creation
 - Files are in shared drives with restricted permissions
 
 ## Solution
+
 When a file cannot be deleted from Google Drive due to permissions:
+
 1. The system marks the file as "hidden" for that specific user
 2. The file is removed from the user's file list view
 3. The file remains in Google Drive but is invisible to that user
@@ -19,6 +24,7 @@ When a file cannot be deleted from Google Drive due to permissions:
 5. The file list automatically refreshes to show updated state
 
 ## Database Schema
+
 ```sql
 CREATE TABLE hidden_files (
   file_id VARCHAR(255) NOT NULL,
@@ -32,6 +38,7 @@ CREATE TABLE hidden_files (
 ## How It Works
 
 ### Delete Flow
+
 1. User clicks delete on a file
 2. System attempts to delete from Google Drive (3 strategies):
    - Direct delete
@@ -46,16 +53,19 @@ CREATE TABLE hidden_files (
 ### Key Functions
 
 **lib/supabase/db/hidden-files.ts**
+
 - `hideFile(fileId, username, reason)` - Marks file as hidden
 - `unhideFile(fileId, username)` - Un-hides a file
 - `getHiddenFilesByUsername(username)` - Gets all hidden file IDs
 - `isFileHidden(fileId, username)` - Checks if file is hidden
 
 **services/driveServices.ts**
+
 - `list()` - Now filters out hidden files for each user
 - `deleteFile()` - Implements soft-delete fallback on permission errors
 
 ## Benefits
+
 1. **Better UX**: Users can "delete" files even when Drive permissions prevent it
 2. **No errors**: Permission errors are handled gracefully
 3. **Per-user**: Different users can hide different files
@@ -63,6 +73,7 @@ CREATE TABLE hidden_files (
 5. **Clean interface**: Users see only files they can actually access
 
 ## Future Enhancements
+
 - Admin panel to view/manage hidden files
 - Bulk unhide functionality
 - Cleanup job to permanently delete old hidden files
