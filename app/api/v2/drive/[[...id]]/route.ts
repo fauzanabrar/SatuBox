@@ -14,7 +14,7 @@ import {
   type UrlUploadJobData,
   type UrlUploadProgress,
 } from "@/lib/queue/url-upload";
-import { 
+import {
   getUploadProgress,
   createUploadProgress,
 } from "@/lib/supabase/db/upload-progress";
@@ -421,7 +421,10 @@ export async function GET(
       const progressData = await getUploadProgress(uploadId);
       const state = mapUrlUploadState(await job.getState());
 
-      console.log(`Progress API - uploadId: ${uploadId}, progressData:`, progressData);
+      console.log(
+        `Progress API - uploadId: ${uploadId}, progressData:`,
+        progressData,
+      );
 
       return NextResponse.json({
         status: 200,
@@ -554,7 +557,10 @@ export async function GET(
 
     // Add no-cache headers when clear parameter is used
     if (clear) {
-      response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+      response.headers.set(
+        "Cache-Control",
+        "no-store, no-cache, must-revalidate, proxy-revalidate",
+      );
       response.headers.set("Pragma", "no-cache");
       response.headers.set("Expires", "0");
     }
@@ -755,7 +761,11 @@ export async function POST(
       request.headers.get("x-upload-size"),
     );
 
-    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(total)) {
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      !Number.isFinite(total)
+    ) {
       return NextResponse.json(
         {
           status: 400,
@@ -962,8 +972,7 @@ export async function POST(
 
   if (type === "url") {
     const { url, fileName } = await request.json();
-    const useProgress =
-      request.nextUrl.searchParams.get("progress") === "1";
+    const useProgress = request.nextUrl.searchParams.get("progress") === "1";
 
     if (!url) {
       return NextResponse.json({
@@ -1026,9 +1035,13 @@ export async function POST(
         const job = await queue.add("url-upload", jobData, {
           jobId: uploadId,
         });
-        
+
         // Create initial progress record in Supabase
-        await createUploadProgress(uploadId, "queued");
+        await createUploadProgress(uploadId, "queued", {
+          uploaderUsername: context.userSession.username,
+          storageOwnerUsername: storage.ownerUsername,
+          targetFolderId,
+        });
 
         return NextResponse.json({
           status: 200,
@@ -1048,7 +1061,34 @@ export async function POST(
     }
 
     try {
-      const response = await fetch(urlObj.toString());
+      const fetchWithTlsFallback = async (targetUrl: string) => {
+        try {
+          return await fetch(targetUrl);
+        } catch (err: any) {
+          const isTlsPacketError =
+            err?.code === "ERR_SSL_PACKET_LENGTH_TOO_LONG" ||
+            (typeof err?.reason === "string" &&
+              err.reason.includes("packet length too long"));
+          const isWrongVersion =
+            err?.code === "ERR_SSL_WRONG_VERSION_NUMBER" ||
+            (typeof err?.reason === "string" &&
+              err.reason.includes("wrong version number"));
+
+          if (
+            (isTlsPacketError || isWrongVersion) &&
+            targetUrl.startsWith("https://")
+          ) {
+            const httpUrl = targetUrl.replace(/^https:\/\//i, "http://");
+            console.warn(
+              `TLS error (${err?.code ?? err?.reason}) for ${targetUrl}, retrying over HTTP -> ${httpUrl}`,
+            );
+            return await fetch(httpUrl);
+          }
+          throw err;
+        }
+      };
+
+      const response = await fetchWithTlsFallback(urlObj.toString());
 
       if (!response.ok) {
         return NextResponse.json({
@@ -1275,11 +1315,14 @@ export async function POST(
         );
       }
 
-      return NextResponse.json({
-        status: 500,
-        message: "error",
-        error: error.message,
-      }, { status: 500 });
+      return NextResponse.json(
+        {
+          status: 500,
+          message: "error",
+          error: error.message,
+        },
+        { status: 500 },
+      );
     }
   }
 
@@ -1391,7 +1434,10 @@ export async function DELETE(
 
   try {
     const storageOwnerUsername = await getStorageOwnerUsername(id, context);
-    const deleted = await driveServices.deleteFile(id, context.userSession.username);
+    const deleted = await driveServices.deleteFile(
+      id,
+      context.userSession.username,
+    );
     const deletedSize = deleted?.size ? Number(deleted.size) : 0;
     if (storageOwnerUsername && deletedSize > 0) {
       await userServices.incrementStorageUsage(

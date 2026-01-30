@@ -49,6 +49,15 @@ async function handleGet(request: NextRequest, context: MiddlewareContext) {
       return notFoundResponse("Upload not found");
     }
 
+    const canAccess =
+      user.role === "admin" ||
+      progress.uploader_username === user.username ||
+      progress.storage_owner_username === user.username;
+
+    if (!canAccess) {
+      return unauthorizedResponse("Forbidden");
+    }
+
     // Calculate percentage safely
     const uploaded = Number(progress.uploaded_bytes ?? 0);
     const total = Number(progress.total_bytes ?? 0);

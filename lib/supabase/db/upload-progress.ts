@@ -1,12 +1,19 @@
 import { createClient } from "@supabase/supabase-js";
 
-export type UploadProgressState = "queued" | "uploading" | "completed" | "error";
+export type UploadProgressState =
+  | "queued"
+  | "uploading"
+  | "completed"
+  | "error";
 
 export type UploadProgressData = {
   upload_id: string;
   state: UploadProgressState;
   uploaded_bytes?: number;
   total_bytes?: number | null;
+  uploader_username?: string | null;
+  storage_owner_username?: string | null;
+  target_folder_id?: string | null;
   file_name?: string;
   file_id?: string;
   error?: string;
@@ -23,10 +30,18 @@ export type UploadProgressUpdate = {
   error?: string;
 };
 
+export type UploadProgressMeta = {
+  uploaderUsername?: string | null;
+  storageOwnerUsername?: string | null;
+  targetFolderId?: string | null;
+};
+
 // Create a server-side Supabase client for background worker
 const getSupabaseClient = () => {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
     throw new Error("Missing Supabase configuration");
@@ -38,29 +53,34 @@ const getSupabaseClient = () => {
 export const createUploadProgress = async (
   uploadId: string,
   state: UploadProgressState = "queued",
+  meta: UploadProgressMeta = {},
 ) => {
   const supabase = getSupabaseClient();
-  
+
   console.log(`Creating upload progress for ${uploadId} with state ${state}`);
-  
+
   // Use upsert to avoid conflicts if record already exists
-  const { error } = await supabase
-    .from("upload_progress")
-    .upsert({
+  const { error } = await supabase.from("upload_progress").upsert(
+    {
       upload_id: uploadId,
       state,
       uploaded_bytes: 0,
       total_bytes: null,
+      uploader_username: meta.uploaderUsername ?? null,
+      storage_owner_username: meta.storageOwnerUsername ?? null,
+      target_folder_id: meta.targetFolderId ?? null,
       updated_at: new Date().toISOString(),
-    }, {
-      onConflict: 'upload_id'
-    });
+    },
+    {
+      onConflict: "upload_id",
+    },
+  );
 
   if (error) {
     console.error("Failed to create upload progress:", error);
     throw error;
   }
-  
+
   console.log(`Successfully created upload progress for ${uploadId}`);
 };
 

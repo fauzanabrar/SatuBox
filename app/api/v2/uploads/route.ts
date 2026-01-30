@@ -4,7 +4,9 @@ import { getUserSession } from "@/lib/next-auth/user-session";
 
 const getSupabaseClient = () => {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
     throw new Error("Missing Supabase configuration");
@@ -16,29 +18,45 @@ const getSupabaseClient = () => {
 export async function GET() {
   const userSession = await getUserSession();
   if (!userSession?.username) {
-    return NextResponse.json({
-      status: 401,
-      message: "Unauthorized",
-    }, { status: 401 });
+    return NextResponse.json(
+      {
+        status: 401,
+        message: "Unauthorized",
+      },
+      { status: 401 },
+    );
   }
 
   try {
     const supabase = getSupabaseClient();
+    const username = userSession.username;
 
     // Get all active uploads (not completed or deleted)
-    const { data, error } = await supabase
+    const query = supabase
       .from("upload_progress")
       .select("*")
-      .in("state", ["queued", "uploading", "error"])
-      .order("created_at", { ascending: false });
+      .in("state", ["queued", "uploading", "error"]);
+
+    if (userSession.role !== "admin") {
+      query.or(
+        `uploader_username.eq.${username},storage_owner_username.eq.${username}`,
+      );
+    }
+
+    const { data, error } = await query.order("created_at", {
+      ascending: false,
+    });
 
     if (error) {
       console.error("Failed to get upload progress:", error);
-      return NextResponse.json({
-        status: 500,
-        message: "Failed to fetch uploads",
-        error: error.message,
-      }, { status: 500 });
+      return NextResponse.json(
+        {
+          status: 500,
+          message: "Failed to fetch uploads",
+          error: error.message,
+        },
+        { status: 500 },
+      );
     }
 
     return NextResponse.json({
@@ -48,11 +66,14 @@ export async function GET() {
     });
   } catch (error: any) {
     console.error("Upload list error:", error);
-    return NextResponse.json({
-      status: 500,
-      message: "error",
-      error: error?.message,
-    }, { status: 500 });
+    return NextResponse.json(
+      {
+        status: 500,
+        message: "error",
+        error: error?.message,
+      },
+      { status: 500 },
+    );
   }
 }
 
@@ -60,23 +81,73 @@ export async function GET() {
 export async function DELETE(request: Request) {
   const userSession = await getUserSession();
   if (!userSession?.username) {
-    return NextResponse.json({
-      status: 401,
-      message: "Unauthorized",
-    }, { status: 401 });
+    return NextResponse.json(
+      {
+        status: 401,
+        message: "Unauthorized",
+      },
+      { status: 401 },
+    );
   }
 
   try {
     const { uploadId } = await request.json();
-    
+
     if (!uploadId) {
-      return NextResponse.json({
-        status: 400,
-        message: "Upload ID is required",
-      }, { status: 400 });
+      return NextResponse.json(
+        {
+          status: 400,
+          message: "Upload ID is required",
+        },
+        { status: 400 },
+      );
     }
 
     const supabase = getSupabaseClient();
+    const username = userSession.username;
+
+    // Verify ownership before deletion
+    const { data: progress, error: fetchError } = await supabase
+      .from("upload_progress")
+      .select("uploader_username, storage_owner_username")
+      .eq("upload_id", uploadId)
+      .maybeSingle();
+
+    if (fetchError) {
+      console.error("Failed to fetch upload for deletion:", fetchError);
+      return NextResponse.json(
+        {
+          status: 500,
+          message: "Failed to delete upload",
+          error: fetchError.message,
+        },
+        { status: 500 },
+      );
+    }
+
+    if (!progress) {
+      return NextResponse.json(
+        {
+          status: 404,
+          message: "Upload not found",
+        },
+        { status: 404 },
+      );
+    }
+
+    if (
+      userSession.role !== "admin" &&
+      progress.uploader_username !== username &&
+      progress.storage_owner_username !== username
+    ) {
+      return NextResponse.json(
+        {
+          status: 403,
+          message: "Forbidden",
+        },
+        { status: 403 },
+      );
+    }
 
     // Delete the upload progress record
     const { error } = await supabase
@@ -86,11 +157,14 @@ export async function DELETE(request: Request) {
 
     if (error) {
       console.error("Failed to delete upload:", error);
-      return NextResponse.json({
-        status: 500,
-        message: "Failed to delete upload",
-        error: error.message,
-      }, { status: 500 });
+      return NextResponse.json(
+        {
+          status: 500,
+          message: "Failed to delete upload",
+          error: error.message,
+        },
+        { status: 500 },
+      );
     }
 
     return NextResponse.json({
@@ -99,10 +173,13 @@ export async function DELETE(request: Request) {
     });
   } catch (error: any) {
     console.error("Cancel upload error:", error);
-    return NextResponse.json({
-      status: 500,
-      message: "error",
-      error: error?.message,
-    }, { status: 500 });
+    return NextResponse.json(
+      {
+        status: 500,
+        message: "error",
+        error: error?.message,
+      },
+      { status: 500 },
+    );
   }
 }

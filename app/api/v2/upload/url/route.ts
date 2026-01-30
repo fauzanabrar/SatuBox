@@ -95,7 +95,11 @@ async function handlePost(request: NextRequest, context: MiddlewareContext) {
     });
 
     // Create progress record
-    await createUploadProgress(uploadId, "queued");
+    await createUploadProgress(uploadId, "queued", {
+      uploaderUsername: user.username,
+      storageOwnerUsername: user.username,
+      targetFolderId: folderId,
+    });
 
     return successResponse(
       {

@@ -146,6 +146,9 @@ CREATE TABLE IF NOT EXISTS upload_progress (
   state TEXT NOT NULL DEFAULT 'queued',
   uploaded_bytes BIGINT DEFAULT 0,
   total_bytes BIGINT,
+  uploader_username VARCHAR(255),
+  storage_owner_username VARCHAR(255),
+  target_folder_id VARCHAR(255),
   file_name TEXT,
   file_id TEXT,
   error TEXT,
@@ -155,6 +158,8 @@ CREATE TABLE IF NOT EXISTS upload_progress (
 
 CREATE INDEX idx_upload_progress_updated ON upload_progress(updated_at);
 CREATE INDEX idx_upload_progress_state ON upload_progress(state);
+CREATE INDEX idx_upload_progress_uploader ON upload_progress(uploader_username);
+CREATE INDEX idx_upload_progress_owner ON upload_progress(storage_owner_username);
 
 -- System settings (for dynamic configuration without redeployment)
 CREATE TABLE IF NOT EXISTS system_settings (

@@ -237,13 +237,50 @@ const uploadToGDrive = async (
 const uploadFromUrl = async (
   job: Job<UrlUploadJobData, UrlUploadProgress, string>,
 ) => {
-  const { url, fileName, targetFolderId, storageOwnerUsername } = job.data;
+  const {
+    url,
+    fileName,
+    targetFolderId,
+    storageOwnerUsername,
+    uploaderUsername,
+  } = job.data;
 
   console.log(`[${job.id}] Starting upload from URL: ${url}`);
 
+  const fetchWithTlsFallback = async (targetUrl: string) => {
+    try {
+      return await fetch(targetUrl);
+    } catch (err: any) {
+      const isTlsPacketError =
+        err?.code === "ERR_SSL_PACKET_LENGTH_TOO_LONG" ||
+        typeof err?.reason === "string"
+          ? err.reason.includes("packet length too long")
+          : false;
+      const isWrongVersion =
+        err?.code === "ERR_SSL_WRONG_VERSION_NUMBER" ||
+        (typeof err?.reason === "string" &&
+          err.reason.includes("wrong version number"));
+      if (
+        (isTlsPacketError || isWrongVersion) &&
+        targetUrl.startsWith("https://")
+      ) {
+        const httpUrl = targetUrl.replace(/^https:\/\//i, "http://");
+        console.warn(
+          `[${job.id}] TLS error (${err?.code ?? err?.reason}) for ${targetUrl}, retrying over HTTP -> ${httpUrl}`,
+        );
+        return await fetch(httpUrl);
+      }
+      throw err;
+    }
+  };
+
   // Create initial progress in Supabase
   try {
-    await createUploadProgress(job.id!, "uploading");
+    await createUploadProgress(job.id!, "uploading", {
+      uploaderUsername,
+      storageOwnerUsername,
+      targetFolderId,
+    });
     console.log(`[${job.id}] Created initial progress record in Supabase`);
   } catch (error) {
     console.error(`[${job.id}] Failed to create progress in Supabase:`, error);
@@ -511,7 +548,7 @@ const uploadFromUrl = async (
     }
 
     // Regular external URL handling
-    const response = await fetch(url);
+    const response = await fetchWithTlsFallback(url);
 
     if (!response.ok) {
       throw new Error(
