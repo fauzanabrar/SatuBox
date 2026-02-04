@@ -19,7 +19,8 @@ import { formatBytes } from "@/lib/formatters/bytes";
 
 interface InputFileProps extends React.HTMLAttributes<HTMLInputElement> {}
 
-const CHUNK_SIZE = 100 * 1024 * 1024;
+// Keep chunks under Vercel's function payload limit (~4.5MB)
+const CHUNK_SIZE = 4 * 1024 * 1024;
 
 export default function InputFile({}: InputFileProps) {
   const [files, setFiles] = useState<File[]>([]);
@@ -196,8 +197,7 @@ export default function InputFile({}: InputFileProps) {
     }
 
     if (!response.ok || data?.status !== 200) {
-      const message =
-        data?.error || data?.message || "Failed to upload chunk.";
+      const message = data?.error || data?.message || "Failed to upload chunk.";
       throw new Error(message);
     }
 

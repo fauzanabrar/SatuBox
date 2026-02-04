@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getUserSession } from "@/lib/next-auth/user-session";
+import { getUrlUploadQueue } from "@/lib/queue/url-upload";
+import { updateUploadProgress } from "@/lib/supabase/db/upload-progress";
 
 const getSupabaseClient = () => {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -72,6 +74,94 @@ export async function GET() {
         message: "error",
         error: error?.message,
       },
+      { status: 500 },
+    );
+  }
+}
+
+// POST - resume failed uploads (single or all)
+export async function POST(request: Request) {
+  const userSession = await getUserSession();
+  if (!userSession?.username) {
+    return NextResponse.json(
+      { status: 401, message: "Unauthorized" },
+      { status: 401 },
+    );
+  }
+
+  const { action, uploadId } = await request.json().catch(() => ({}));
+  const queue = getUrlUploadQueue();
+
+  const isOwner = (job: any) =>
+    userSession.role === "admin" ||
+    job?.data?.uploaderUsername === userSession.username ||
+    job?.data?.storageOwnerUsername === userSession.username;
+
+  try {
+    if (action === "resume") {
+      if (!uploadId) {
+        return NextResponse.json(
+          { status: 400, message: "uploadId is required" },
+          { status: 400 },
+        );
+      }
+
+      const job = await queue.getJob(uploadId);
+      if (!job) {
+        return NextResponse.json(
+          { status: 404, message: "Upload not found" },
+          { status: 404 },
+        );
+      }
+
+      if (!isOwner(job)) {
+        return NextResponse.json(
+          { status: 403, message: "Forbidden" },
+          { status: 403 },
+        );
+      }
+
+      await job.retry();
+      await updateUploadProgress(uploadId, {
+        state: "queued",
+        error: undefined,
+      });
+
+      return NextResponse.json({
+        status: 200,
+        message: "Upload resumed",
+      });
+    }
+
+    if (action === "resumeAll") {
+      const failedJobs = await queue.getFailed(0, 1000);
+      const resumable = failedJobs.filter(isOwner);
+
+      await Promise.all(
+        resumable.map(async (job) => {
+          await job.retry();
+          await updateUploadProgress(job.id!, {
+            state: "queued",
+            error: undefined,
+          });
+        }),
+      );
+
+      return NextResponse.json({
+        status: 200,
+        message: "Resumed failed uploads",
+        count: resumable.length,
+      });
+    }
+
+    return NextResponse.json(
+      { status: 400, message: "Invalid action" },
+      { status: 400 },
+    );
+  } catch (error: any) {
+    console.error("Resume upload error:", error);
+    return NextResponse.json(
+      { status: 500, message: "error", error: error?.message },
       { status: 500 },
     );
   }
