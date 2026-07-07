@@ -1,6 +1,6 @@
-import { createClient } from '../client';
-import { ChangedUser, RegisterUser } from '@/types/userTypes';
-import { DEFAULT_PLAN_ID, PLANS } from '@/lib/billing/plans';
+import { createClient } from "../client";
+import { ChangedUser, RegisterUser } from "@/types/userTypes";
+import { DEFAULT_PLAN_ID, PLANS } from "@/lib/billing/plans";
 
 export interface DatabaseUser {
   id?: string;
@@ -37,9 +37,7 @@ interface UpdateUser {
 export async function getUsers() {
   const supabase = createClient();
 
-  const { data, error } = await supabase
-    .from('users')
-    .select(`
+  const { data, error } = await supabase.from("users").select(`
       id,
       username,
       email,
@@ -64,12 +62,12 @@ export async function getUsers() {
     `);
 
   if (error) {
-    console.error('Error getting users:', error);
+    console.error("Error getting users:", error);
     throw error;
   }
 
   // Map snake_case database columns to camelCase JavaScript properties
-  return data.map(row => ({
+  return data.map((row) => ({
     ...row,
     planId: row.plan_id,
     billingCycle: row.billing_cycle,
@@ -85,7 +83,7 @@ export async function getUsers() {
     sharedRootFolderIds: row.shared_root_folder_ids,
     sharedWithUsernames: row.shared_with_usernames,
     createdAt: row.created_at,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
   })) as DatabaseUser[];
 }
 
@@ -93,12 +91,10 @@ export async function getUsers() {
 export async function getUsersWithId() {
   const supabase = createClient();
 
-  const { data, error } = await supabase
-    .from('users')
-    .select('*');
+  const { data, error } = await supabase.from("users").select("*");
 
   if (error) {
-    console.error('Error getting users with ID:', error);
+    console.error("Error getting users with ID:", error);
     throw error;
   }
 
@@ -106,12 +102,15 @@ export async function getUsersWithId() {
 }
 
 // Find a user by their username
-export async function getUserByUsername(username: string): Promise<DatabaseUser | null> {
+export async function getUserByUsername(
+  username: string,
+): Promise<DatabaseUser | null> {
   const supabase = createClient();
 
   const { data, error } = await supabase
-    .from('users')
-    .select(`
+    .from("users")
+    .select(
+      `
       id,
       username,
       email,
@@ -133,15 +132,17 @@ export async function getUserByUsername(username: string): Promise<DatabaseUser 
       shared_with_usernames,
       created_at,
       updated_at
-    `)
-    .eq('username', username)
+    `,
+    )
+    .eq("username", username)
     .single();
 
   if (error) {
-    if (error.code === 'PGRST116') { // Record not found
+    if (error.code === "PGRST116") {
+      // Record not found
       return null;
     }
-    console.error('Error getting user by username:', error);
+    console.error("Error getting user by username:", error);
     throw error;
   }
 
@@ -162,19 +163,22 @@ export async function getUserByUsername(username: string): Promise<DatabaseUser 
     sharedRootFolderIds: data.shared_root_folder_ids,
     sharedWithUsernames: data.shared_with_usernames,
     createdAt: data.created_at,
-    updatedAt: data.updated_at
+    updatedAt: data.updated_at,
   };
 
   return mappedData as DatabaseUser;
 }
 
 // Get a user by their username with ID from the database
-export async function getUserByUsernameWithId(username: string): Promise<DatabaseUser | null> {
+export async function getUserByUsernameWithId(
+  username: string,
+): Promise<DatabaseUser | null> {
   const supabase = createClient();
 
   const { data, error } = await supabase
-    .from('users')
-    .select(`
+    .from("users")
+    .select(
+      `
       id,
       username,
       email,
@@ -196,15 +200,17 @@ export async function getUserByUsernameWithId(username: string): Promise<Databas
       shared_with_usernames,
       created_at,
       updated_at
-    `)
-    .eq('username', username)
+    `,
+    )
+    .eq("username", username)
     .single();
 
   if (error) {
-    if (error.code === 'PGRST116') { // Record not found
+    if (error.code === "PGRST116") {
+      // Record not found
       return null;
     }
-    console.error('Error getting user by username with ID:', error);
+    console.error("Error getting user by username with ID:", error);
     throw error;
   }
 
@@ -225,7 +231,73 @@ export async function getUserByUsernameWithId(username: string): Promise<Databas
     sharedRootFolderIds: data.shared_root_folder_ids,
     sharedWithUsernames: data.shared_with_usernames,
     createdAt: data.created_at,
-    updatedAt: data.updated_at
+    updatedAt: data.updated_at,
+  };
+
+  return mappedData as DatabaseUser;
+}
+
+// Find a user by their UUID id
+export async function getUserById(id: string): Promise<DatabaseUser | null> {
+  const supabase = createClient();
+
+  const { data, error } = await supabase
+    .from("users")
+    .select(
+      `
+      id,
+      username,
+      email,
+      password,
+      name,
+      role,
+      plan_id,
+      billing_cycle,
+      storage_limit_bytes,
+      storage_used_bytes,
+      last_payment_at,
+      last_payment_amount,
+      last_payment_order_id,
+      last_payment_plan_id,
+      last_payment_cycle,
+      next_billing_at,
+      root_folder_id,
+      shared_root_folder_ids,
+      shared_with_usernames,
+      created_at,
+      updated_at
+    `,
+    )
+    .eq("id", id)
+    .single();
+
+  if (error) {
+    if (error.code === "PGRST116") {
+      // Record not found
+      return null;
+    }
+    console.error("Error getting user by id:", error);
+    throw error;
+  }
+
+  // Map snake_case database columns to camelCase JavaScript properties
+  const mappedData = {
+    ...data,
+    planId: data.plan_id,
+    billingCycle: data.billing_cycle,
+    storageLimitBytes: data.storage_limit_bytes,
+    storageUsedBytes: data.storage_used_bytes,
+    lastPaymentAt: data.last_payment_at,
+    lastPaymentAmount: data.last_payment_amount,
+    lastPaymentOrderId: data.last_payment_order_id,
+    lastPaymentPlanId: data.last_payment_plan_id,
+    lastPaymentCycle: data.last_payment_cycle,
+    nextBillingAt: data.next_billing_at,
+    rootFolderId: data.root_folder_id,
+    sharedRootFolderIds: data.shared_root_folder_ids,
+    sharedWithUsernames: data.shared_with_usernames,
+    createdAt: data.created_at,
+    updatedAt: data.updated_at,
   };
 
   return mappedData as DatabaseUser;
@@ -236,7 +308,7 @@ export async function createUser(user: RegisterUser) {
   const supabase = createClient();
   const createdAt = new Date();
 
-  const { hash } = await import('bcryptjs');
+  const { hash } = await import("bcryptjs");
   const hashedPassword = await hash(user.password, 10);
 
   // Map camelCase properties to snake_case for database insertion
@@ -270,13 +342,13 @@ export async function createUser(user: RegisterUser) {
   }
 
   const { data, error } = await supabase
-    .from('users')
+    .from("users")
     .insert([userRecord])
-    .select('id')
+    .select("id")
     .single();
 
   if (error) {
-    console.error('Error creating user:', error);
+    console.error("Error creating user:", error);
     throw error;
   }
 
@@ -289,7 +361,7 @@ export async function updateUser(user: ChangedUser) {
   const supabase = createClient();
   const updatedAt = new Date();
 
-  console.log('Database updateUser called with:', user); // Debug log
+  console.log("Database updateUser called with:", user); // Debug log
 
   // Map camelCase properties to snake_case for database update
   const userRecord: any = {
@@ -299,35 +371,35 @@ export async function updateUser(user: ChangedUser) {
     updated_at: updatedAt,
   };
 
-  console.log('Updating with record:', userRecord); // Debug log
+  console.log("Updating with record:", userRecord); // Debug log
 
   // Get the current user to preserve password
   const userSnapshot = await getUserByUsernameWithId(user.username);
   if (!userSnapshot) {
-    console.error('User not found for update:', user.username); // Debug log
+    console.error("User not found for update:", user.username); // Debug log
     throw new Error("User not found");
   }
 
-  console.log('Found user snapshot:', userSnapshot); // Debug log
+  console.log("Found user snapshot:", userSnapshot); // Debug log
 
   const changedUser = {
     ...userRecord,
     password: userSnapshot.password,
   };
 
-  console.log('Final update object:', changedUser); // Debug log
+  console.log("Final update object:", changedUser); // Debug log
 
   const { error } = await supabase
-    .from('users')
+    .from("users")
     .update(changedUser)
-    .eq('id', userSnapshot.id);
+    .eq("id", userSnapshot.id);
 
   if (error) {
-    console.error('Error updating user:', error);
-    console.error('Error details:', {
+    console.error("Error updating user:", error);
+    console.error("Error details:", {
       message: error.message,
       code: error.code,
-      details: error.details
+      details: error.details,
     });
     throw error;
   }
@@ -338,7 +410,7 @@ export async function updateUser(user: ChangedUser) {
 // Update user by username
 export async function updateUserByUsername(
   username: string,
-  updates: Partial<DatabaseUser>
+  updates: Partial<DatabaseUser>,
 ) {
   const supabase = createClient();
   const updatedAt = new Date();
@@ -350,50 +422,50 @@ export async function updateUserByUsername(
   const updatesSnakeCase: any = { updated_at: updatedAt };
 
   Object.entries(updates).forEach(([key, value]) => {
-    switch(key) {
-      case 'planId':
+    switch (key) {
+      case "planId":
         updatesSnakeCase.plan_id = value;
         break;
-      case 'billingCycle':
+      case "billingCycle":
         updatesSnakeCase.billing_cycle = value;
         break;
-      case 'storageLimitBytes':
+      case "storageLimitBytes":
         updatesSnakeCase.storage_limit_bytes = value;
         break;
-      case 'storageUsedBytes':
+      case "storageUsedBytes":
         updatesSnakeCase.storage_used_bytes = value;
         break;
-      case 'lastPaymentAt':
+      case "lastPaymentAt":
         updatesSnakeCase.last_payment_at = value;
         break;
-      case 'lastPaymentAmount':
+      case "lastPaymentAmount":
         updatesSnakeCase.last_payment_amount = value;
         break;
-      case 'lastPaymentOrderId':
+      case "lastPaymentOrderId":
         updatesSnakeCase.last_payment_order_id = value;
         break;
-      case 'lastPaymentPlanId':
+      case "lastPaymentPlanId":
         updatesSnakeCase.last_payment_plan_id = value;
         break;
-      case 'lastPaymentCycle':
+      case "lastPaymentCycle":
         updatesSnakeCase.last_payment_cycle = value;
         break;
-      case 'nextBillingAt':
+      case "nextBillingAt":
         updatesSnakeCase.next_billing_at = value;
         break;
-      case 'rootFolderId':
+      case "rootFolderId":
         updatesSnakeCase.root_folder_id = value;
         break;
-      case 'sharedRootFolderIds':
+      case "sharedRootFolderIds":
         updatesSnakeCase.shared_root_folder_ids = value;
         break;
-      case 'sharedWithUsernames':
+      case "sharedWithUsernames":
         updatesSnakeCase.shared_with_usernames = value;
         break;
-      case 'createdAt':
+      case "createdAt":
         updatesSnakeCase.created_at = value;
         break;
-      case 'updatedAt':
+      case "updatedAt":
         updatesSnakeCase.updated_at = value;
         break;
       default:
@@ -402,24 +474,27 @@ export async function updateUserByUsername(
     }
   });
 
-  console.log('Updating user with data:', { userId: userSnapshot.id, updatesSnakeCase }); // Debug log
+  console.log("Updating user with data:", {
+    userId: userSnapshot.id,
+    updatesSnakeCase,
+  }); // Debug log
 
   const { error } = await supabase
-    .from('users')
+    .from("users")
     .update(updatesSnakeCase)
-    .eq('id', userSnapshot.id);
+    .eq("id", userSnapshot.id);
 
   if (error) {
-    console.error('Error updating user by username:', error);
-    console.error('Error details:', {
+    console.error("Error updating user by username:", error);
+    console.error("Error details:", {
       message: error.message,
       code: error.code,
-      details: error.details
+      details: error.details,
     });
     throw error;
   }
 
-  console.log('User updated successfully'); // Debug log
+  console.log("User updated successfully"); // Debug log
 }
 
 // Remove User
@@ -430,17 +505,20 @@ export async function deleteUser(username: string) {
   if (!userSnapshot) throw new Error("User not found");
 
   // Clean up dependent rows that reference username to satisfy FK constraints
-  await supabase.from('download_earnings').delete().eq('username', username);
-  await supabase.from('withdraw_requests').delete().eq('username', username);
-  await supabase.from('download_orders').delete().eq('owner_username', username);
+  await supabase.from("download_earnings").delete().eq("username", username);
+  await supabase.from("withdraw_requests").delete().eq("username", username);
+  await supabase
+    .from("download_orders")
+    .delete()
+    .eq("owner_username", username);
 
   const { error } = await supabase
-    .from('users')
+    .from("users")
     .delete()
-    .eq('id', userSnapshot.id);
+    .eq("id", userSnapshot.id);
 
   if (error) {
-    console.error('Error deleting user:', error);
+    console.error("Error deleting user:", error);
     throw error;
   }
 

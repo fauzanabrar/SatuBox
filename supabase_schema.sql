@@ -203,3 +203,40 @@ CREATE TABLE IF NOT EXISTS api_keys (
 CREATE INDEX idx_api_keys_user_id ON api_keys(user_id);
 CREATE INDEX idx_api_keys_key_hash ON api_keys(key_hash);
 CREATE INDEX idx_api_keys_revoked ON api_keys(revoked_at);
+
+-- Resumable upload sessions (persistent replacement for the in-memory Map in
+-- the drive route; survives serverless fan-out). Records are short-lived (6h).
+CREATE TABLE IF NOT EXISTS resumable_uploads (
+  upload_id TEXT PRIMARY KEY,
+  upload_url TEXT NOT NULL,
+  target_folder_id VARCHAR(255),
+  uploader_username VARCHAR(255),
+  mime_type TEXT,
+  file_name TEXT,
+  total_bytes BIGINT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_resumable_uploads_created ON resumable_uploads(created_at);
+
+-- Object index for the object-storage API (flat keyspace over the storage
+-- driver). Bytes live in the backend (Drive today); this is the source of
+-- truth for which objects exist and their metadata. See lib/storage/*.
+CREATE TABLE IF NOT EXISTS objects (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  owner_username VARCHAR(255) NOT NULL,
+  bucket VARCHAR(255) NOT NULL DEFAULT 'default',
+  object_key TEXT NOT NULL,
+  backend TEXT NOT NULL DEFAULT 'gdrive',
+  backend_id TEXT NOT NULL,
+  size_bytes BIGINT DEFAULT 0,
+  content_type TEXT,
+  etag TEXT,
+  metadata JSONB,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (owner_username, bucket, object_key)
+);
+
+CREATE INDEX idx_objects_owner_bucket_key
+  ON objects (owner_username, bucket, object_key text_pattern_ops);

@@ -9,6 +9,7 @@ import {
   LucideCog,
   LucideDatabase,
   LucideHardDrive,
+  LucideBoxes,
 } from "lucide-react";
 import useSWR from "swr";
 import LogoutButton from "@/components/logout-button";
@@ -28,6 +29,11 @@ const sidebarMenu = {
       name: "List",
       href: "/list",
       icon: TokensIcon,
+    },
+    {
+      name: "Objects",
+      href: "/objects",
+      icon: LucideBoxes,
     },
     {
       name: "Billing",

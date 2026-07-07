@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1.7
+# Worker image for the BullMQ URL-upload worker.
+#
+# Unlike the web Dockerfile (which ships only the built .next output), the worker
+# needs the FULL source (it runs via tsx), all runtime deps, and ffmpeg for the
+# M3U8 -> MP4 conversion.
+#
+# In Coolify: deploy this as a SECOND Application from the same repo with
+# "Dockerfile Location" = ./Dockerfile.worker, and NO public domain/port.
+
+FROM node:20-slim AS base
+WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    FFMPEG_PATH=/usr/bin/ffmpeg
+
+# ffmpeg for M3U8 conversion (the parser also falls back to PATH).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN corepack enable
+
+# Install deps first for layer caching (node_modules is .dockerignored).
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+# App source — tsx runs scripts/url-upload-worker.ts directly.
+COPY . .
+
+CMD ["pnpm", "worker:url-uploads"]

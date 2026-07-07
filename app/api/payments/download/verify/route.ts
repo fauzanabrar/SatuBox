@@ -9,9 +9,7 @@ import {
 } from "@/lib/supabase/db/paid-download";
 import { getUserByUsername } from "@/lib/supabase/db/users";
 
-import {
-  createDownloadEarning,
-} from "@/lib/supabase/db/earnings";
+import { createDownloadEarning } from "@/lib/supabase/db/earnings";
 
 const getMidtransBaseUrl = () =>
   process.env.MIDTRANS_ENV === "production"
@@ -118,7 +116,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.log('Creating download token'); // Debug log
     const token = crypto.randomUUID();
     const user = await getUserByUsername(order.ownerUsername);
     if (!user || !user.id) {
@@ -131,15 +128,11 @@ export async function POST(request: NextRequest) {
       isValid: true,
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
-    console.log('Download token created, updating download order'); // Debug log
     await updateDownloadOrder(orderId, { status: "paid", token });
-    console.log('Download order updated'); // Debug log
 
     const paidDownload = await getPaidDownload(order.fileId);
-    console.log('Paid download info:', paidDownload); // Debug log
     const ownerUsername = order.ownerUsername || paidDownload?.ownerUsername;
     if (!ownerUsername) {
-      console.log('Owner not found for file:', order.fileId); // Debug log
       return NextResponse.json(
         {
           status: 400,
@@ -149,23 +142,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.log('Creating download earning'); // Debug log
     const feeAmount = Math.round(order.amount * 0.01);
     const netAmount = Math.max(0, order.amount - feeAmount);
     try {
       await createDownloadEarning({
-        username: ownerUsername,  // Changed from ownerUsername to username
+        username: ownerUsername, // Changed from ownerUsername to username
         fileId: order.fileId,
-        orderId: order.orderId,  // Add orderId for the frontend
-        amount: order.amount,  // Use the order amount as the base amount
+        orderId: order.orderId, // Add orderId for the frontend
+        amount: order.amount, // Use the order amount as the base amount
         netAmount,
         grossAmount: order.amount,
-        feeAmount: feeAmount,  // Add feeAmount for the frontend
+        feeAmount: feeAmount, // Add feeAmount for the frontend
         status: "available",
       });
-      console.log('Download earning created'); // Debug log
     } catch (error) {
-      console.error('Error creating download earning:', error); // Debug log
+      console.error("Error creating download earning:", error);
       throw error;
     }
 

@@ -21,7 +21,6 @@ const ensureOwnerAccess = async (
 export async function GET(request: NextRequest) {
   const fileId = request.nextUrl.searchParams.get("fileId");
   if (!fileId) {
-    console.log('GET /api/v2/paid-download: fileId is required'); // Debug log
     return NextResponse.json(
       {
         status: 400,
@@ -31,10 +30,8 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  console.log('GET /api/v2/paid-download: checking file', fileId); // Debug log
   try {
     const paid = await getPaidDownload(fileId);
-    console.log('GET /api/v2/paid-download: result for file', fileId, ':', paid); // Debug log
 
     return NextResponse.json({
       status: 200,
@@ -47,8 +44,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error: any) {
-    console.error('GET /api/v2/paid-download: error for file', fileId, error); // Debug log
-    console.error('Error stack:', error.stack); // Debug log
+    console.error("GET /api/v2/paid-download error:", error);
     return NextResponse.json(
       {
         status: 500,
@@ -82,7 +78,10 @@ export async function POST(request: NextRequest) {
     const requestData = await request.json();
     fileId = requestData.fileId;
     price = requestData.price;
-    previewEnabled = requestData.previewEnabled !== undefined ? requestData.previewEnabled : true;
+    previewEnabled =
+      requestData.previewEnabled !== undefined
+        ? requestData.previewEnabled
+        : true;
   } else {
     // Handle form data request
     const formData = await request.formData();

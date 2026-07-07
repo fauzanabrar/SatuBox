@@ -34,11 +34,16 @@ async function handlePost(request: NextRequest, context: MiddlewareContext) {
 
   try {
     const body = await request.json();
-    const { name, description } = body;
+    const { name, description, scope } = body;
 
     if (!name || typeof name !== "string" || name.trim() === "") {
       return badRequestResponse("Key name is required");
     }
+
+    // Optional granular scope (e.g. "read,write" or "read write"); defaults to
+    // full access for backward compatibility. See hasScope() in the middleware.
+    const resolvedScope =
+      typeof scope === "string" && scope.trim() ? scope.trim() : "upload:all";
 
     // Get user ID from database
     const dbUser = await getUserByUsernameWithId(user.username);
@@ -50,7 +55,7 @@ async function handlePost(request: NextRequest, context: MiddlewareContext) {
       user_id: dbUser.id,
       name,
       description,
-      scope: "upload:all", // Default scope - full permissions
+      scope: resolvedScope,
     });
 
     return successResponse(
@@ -58,6 +63,7 @@ async function handlePost(request: NextRequest, context: MiddlewareContext) {
         id: result.id,
         key: result.key,
         name,
+        scope: resolvedScope,
       },
       "API key created successfully",
       201,

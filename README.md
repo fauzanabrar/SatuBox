@@ -1,5 +1,14 @@
 This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
 
+## Deployment / Installation
+
+See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for the full install, database
+migration, and environment-variable setup — or **[docs/DEPLOY_COOLIFY.md](docs/DEPLOY_COOLIFY.md)**
+for a step-by-step self-hosted deploy on **Coolify**. Architecture and API references:
+[docs/CODEBASE_GUIDE.md](docs/CODEBASE_GUIDE.md),
+[docs/OBJECT_STORAGE_API.md](docs/OBJECT_STORAGE_API.md),
+[docs/REALTIME_AND_RLS.md](docs/REALTIME_AND_RLS.md).
+
 ## Template customization
 
 This project is organized as a reusable template. Update the following files first:
